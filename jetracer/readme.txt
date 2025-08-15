@@ -1,1 +1,6 @@
+カメラ学習から自律走行するところまでプログラム動きました！
+ほぼjetracer付属のカメラ学習＆走行プログラムです。（CSIカメラ→USBカメラとnumpyのバグ取りのみ変更）
+jupyter notebook用プログラムになってます
 
+250815_road_following.ipynb
+250815_interactive_regression.ipynb
