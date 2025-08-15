@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.0.2)
+project(imu_node)
+
+find_package(catkin REQUIRED COMPONENTS
+  roscpp
+  std_msgs
+  sensor_msgs
+)
+
+catkin_package()
+
+include_directories(
+  ${catkin_INCLUDE_DIRS}
+)
+
+catkin_install_python(PROGRAMS
+  scripts/mpu6050_imu_node.py
+  scripts/imu_filter_node.py
+  scripts/madgwick_filter.py
+  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+)
