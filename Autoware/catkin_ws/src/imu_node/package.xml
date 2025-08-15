@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>imu_node</name>
+  <version>0.0.1</version>
+  <description>IMU node</description>
+
+  <maintainer email="mizuno0522@gmail.com">Hiroshi Mizuno</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>rospy</depend>
+
+  <export></export>
+</package>
