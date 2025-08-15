@@ -1,0 +1,7 @@
+<launch>
+  <!-- 起動順にIMUノード -->
+  <node name="mpu6050_imu_node" pkg="imu_node" type="mpu6050_imu_node.py" output="screen" />
+
+  <!-- 姿勢推定ノード（Madgwick） -->
+  <node name="imu_filter_node" pkg="imu_node" type="imu_filter_node.py" output="screen" />
+</launch>
