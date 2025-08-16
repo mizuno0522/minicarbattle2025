@@ -34,6 +34,8 @@ docker run \
   --device /dev/nvhost-tsg-gpu \
   --device /dev/nvmap \
   --device /dev/snd \
+  --device /dev/ttyUSB0 \
+  --device /dev/i2c-1 \
   -e DISPLAY \
   -e QT_GRAPHICSSYSTEM=native \
   -e QT_X11_NO_MITSHM=1 \
