@@ -20,9 +20,10 @@ docker run \
   -v /usr/local/cuda/:/usr/local/cuda/ \
   -v /usr/local/cuda-9.0/:/usr/local/cuda-9.0/ \
   -v /usr/share/doc/nvidia-tegra/:/usr/share/doc/nvidia-tegra/ \
+  -v /usr/lib/aarch64-linux-gnu:/usr/lib/aarch64-linux-gnu \
   -v /usr/lib/aarch64-linux-gnu/tegra/:/usr/lib/aarch64-linux-gnu/tegra/ \
   -v /usr/lib/aarch64-linux-gnu/tegra-egl/:/usr/lib/aarch64-linux-gnu/tegra-egl/ \
-  -v /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro \
+  -v /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket \
   --device /dev/nvhost-as-gpu \
   --device /dev/nvhost-ctrl \
   --device /dev/nvhost-ctrl-gpu \
@@ -34,15 +35,14 @@ docker run \
   --device /dev/nvhost-tsg-gpu \
   --device /dev/nvmap \
   --device /dev/snd \
-  --device /dev/ttyUSB0 \
-  --device /dev/i2c-1 \
   -e DISPLAY \
   -e QT_GRAPHICSSYSTEM=native \
   -e QT_X11_NO_MITSHM=1 \
   -e DISPLAY=${DISPLAY} \
+  -e NVIDIA_VISIBLE_DEVICES=all \
+  -e NVIDIA_DRIVER_CAPABILITIES=compute,utility \
   --privileged \
   --network=host \
   --gpus all \
-  --runtime=nvidia \
   --volume="/tmp/.X11-unix:/tmp/.X11-unix:rw" \
-autoware/arm64v8:1.14.0-melodic
+mizuno0522/autoware_melodic:20250816
