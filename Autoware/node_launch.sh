@@ -1,0 +1,17 @@
+#!/bin/bash
+
+# 権限設定
+sudo chmod 666 /dev/ttyUSB0
+sudo chmod 666 /dev/i2c-1
+sudo chmod +x ~/catkin_ws/src/imu_node/scripts/mpu6050_imu_node.py
+sudo chmod +x ~/catkin_ws/src/imu_node/scripts/imu_filter_node.py
+
+# 環境変数設定
+source ~/catkin_ws/devel/setup.bash
+
+# NODEを起動
+roslaunch rplidar_ros rplidar.launch&
+roslaunch imu_node imu_node.launch&
+
+# NODEリスト表示
+rosnode list
