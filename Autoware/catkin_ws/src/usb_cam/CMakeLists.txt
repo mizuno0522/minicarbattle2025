@@ -35,6 +35,7 @@ include_directories(include
 
 ## Build the USB camera library
 add_library(${PROJECT_NAME} src/usb_cam.cpp)
+link_directories(/usr/lib/aarch64-linux-gnu/tegra)
 target_link_libraries(${PROJECT_NAME}
   ${avcodec_LIBRARIES}
   ${swscale_LIBRARIES}
@@ -43,6 +44,7 @@ target_link_libraries(${PROJECT_NAME}
 
 ## Declare a cpp executable
 add_executable(${PROJECT_NAME}_node nodes/usb_cam_node.cpp)
+link_directories(/usr/lib/aarch64-linux-gnu/tegra)
 target_link_libraries(${PROJECT_NAME}_node
   ${PROJECT_NAME}
   ${avcodec_LIBRARIES}
