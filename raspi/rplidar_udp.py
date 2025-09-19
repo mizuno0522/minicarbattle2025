@@ -8,7 +8,7 @@ class UDPSender(Node):
     def __init__(self):
         super().__init__('udp_sender')
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.target_ip = '127.0.0.1'  # Docker側のIP
+        self.target_ip = '192.168.10.100'  # Docker側のIP
         self.target_port = 5005
         self.sub = self.create_subscription(LaserScan, '/scan', self.callback, 10)
 

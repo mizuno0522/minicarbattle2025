@@ -13,7 +13,7 @@ from ArducamDepthCamera import (
 )
 
 # UDP設定
-UDP_IP = "192.168.0.100"  # Jetson NanoのIP
+UDP_IP = "192.168.10.100"  # Jetson NanoのIP
 UDP_PORT = 5005
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
@@ -80,7 +80,7 @@ try:
         if len(compressed) < 65000:
             sock.sendto(compressed, (UDP_IP, UDP_PORT))
         else:
-            print(f"⚠️ Skipped frame: compressed size = {len(compressed)} bytes")
+            print(f"Skipped frame: compressed size = {len(compressed)} bytes")
 
         tof.releaseFrame(frame)
 
