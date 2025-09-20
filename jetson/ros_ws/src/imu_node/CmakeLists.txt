@@ -1,0 +1,24 @@
+cmake_minimum_required(VERSION 3.5)
+project(imu_node)
+
+# Pythonノード用ビルドツール
+find_package(ament_python REQUIRED)
+
+# 必要なROS2パッケージ
+find_package(rclpy REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+
+# Pythonスクリプトのインストール
+ament_python_install_package(${PROJECT_NAME})
+
+# 実行可能スクリプトのインストール
+install(PROGRAMS
+  scripts/mpu6050_imu_node.py
+  scripts/imu_filter_node.py
+  scripts/madgwick_filter.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+# パッケージ登録
+ament_package()
