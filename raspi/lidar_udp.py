@@ -6,12 +6,16 @@ import socket
 import numpy as np
 from sensor_msgs.msg import LaserScan
 
+# UDP設定
+UDP_IP = "192.168.10.100"  # Jetson NanoのIP
+UDP_PORT = 5010
+
 class UDPSender(Node):
     def __init__(self):
         super().__init__('udp_sender')
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.target_ip = '192.168.10.100'  # 受信側のIP（Dockerなど）
-        self.target_port = 5010
+        self.target_ip = UDP_IP  # 受信側のIP
+        self.target_port = UDP_PORT
         self.sub = self.create_subscription(LaserScan, '/scan', self.callback, 10)
 
     def callback(self, msg):
