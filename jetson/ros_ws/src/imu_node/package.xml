@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>imu_node</name>
+  <version>0.0.1</version>
+  <description>IMU node using MPU6050 and Madgwick filter</description>
+
+  <maintainer email="mizuno0522@gmail.com">Hiroshi Mizuno</maintainer>
+  <license>MIT</license>
+
+  <!-- ビルドツール -->
+  <buildtool_depend>ament_python</buildtool_depend>
+
+  <!-- 実行時依存関係 -->
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+
+  <!-- テストや補助的な依存関係があればここに追加 -->
+  <!-- <test_depend>pytest</test_depend> -->
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
