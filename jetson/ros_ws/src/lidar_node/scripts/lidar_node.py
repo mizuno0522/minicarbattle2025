@@ -3,10 +3,9 @@
 import rclpy
 from rclpy.node import Node
 import socket
+import numpy as np
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Header
-import ast
-import numpy as np
 
 class UDPReceiver(Node):
     def __init__(self):
@@ -32,7 +31,13 @@ class UDPReceiver(Node):
     def receive_and_publish(self):
         try:
             data, _ = self.sock.recvfrom(65535)
-            ranges = ast.literal_eval(data.decode('utf-8'))  # str → list[float]
+
+            # バイト長がfloat32の倍数であることを確認
+            valid_len = (len(data) // 4) * 4
+            clean_data = data[:valid_len]
+
+            # バイナリ → float32配列
+            ranges = np.frombuffer(clean_data, dtype=np.float32)
 
             msg = LaserScan()
             msg.header = Header()
@@ -45,12 +50,11 @@ class UDPReceiver(Node):
             msg.range_min = self.range_min
             msg.range_max = self.range_max
 
-            # 角度分解能と時間分解能の計算
             num_points = len(ranges)
             msg.angle_increment = (msg.angle_max - msg.angle_min) / num_points
             msg.time_increment = msg.scan_time / num_points
 
-            msg.ranges = ranges
+            msg.ranges = ranges.tolist()
             msg.intensities = []  # 未使用
 
             self.publisher_.publish(msg)
