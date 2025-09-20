@@ -7,13 +7,16 @@ import numpy as np
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Header
 
+# UDP設定
+UDP_PORT = 5010
+
 class UDPReceiver(Node):
     def __init__(self):
         super().__init__('udp_receiver')
 
         # UDP受信設定
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.bind(('0.0.0.0', 5005))  # 受信ポート
+        self.sock.bind(('0.0.0.0', UDP_PORT))  # 受信ポート
 
         # ROS2 Publisher
         self.publisher_ = self.create_publisher(LaserScan, '/scan', 10)
