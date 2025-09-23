@@ -4,14 +4,14 @@ import os
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float32
-from JetRacer import JetRacer
+from VehicleControl import VehicleControl
 
 class vehicle_node(Node):
     def __init__(self):
         super().__init__('vehicle_node')
 
         # 車両制御クラスの初期化
-        self.car = JetRacer()
+        self.car = VehicleControl()
 
         # サブスクライバの登録
         self.sub_steering = self.create_subscription(
@@ -44,3 +44,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+
