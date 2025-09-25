@@ -47,8 +47,8 @@ def quaternion_to_euler(q):
     return math.degrees(roll), math.degrees(pitch), math.degrees(yaw)
 
 # UDP設定
-JETSON_IP = '192.168.0.10'
-JETSON_PORT = 5005
+JETSON_IP = '192.168.10.100'
+JETSON_PORT = 5015
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 def sensor_callback(channel):
@@ -74,15 +74,14 @@ def odometry_loop():
         gx = read_word(0x43) / 131.0
         gy = read_word(0x45) / 131.0
         gz = read_word(0x47) / 131.0
-
         q = madgwick.update_imu(gx, gy, gz, ax, ay, az)
         roll, pitch, yaw = quaternion_to_euler(q)
 
-        if count > 0:
-            wheel_rot = count / PULSES_PER_WHEEL_ROTATION
-            distance = wheel_rot * WHEEL_CIRCUMFERENCE
-            message = f'{distance:.4f},{roll:.2f},{pitch:.2f},{yaw:.2f}'
-            sock.sendto(message.encode(), (JETSON_IP, JETSON_PORT))
+        wheel_rot = count / PULSES_PER_WHEEL_ROTATION
+        distance = wheel_rot * WHEEL_CIRCUMFERENCE
+        
+        message = f'{distance:.4f},{roll:.2f},{pitch:.2f},{yaw:.2f}'
+        sock.sendto(message.encode(), (JETSON_IP, JETSON_PORT))
 
 try:
     print("Unified Odometry node with SMBus2 + Madgwick running...")
