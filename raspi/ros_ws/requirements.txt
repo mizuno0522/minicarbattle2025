@@ -1,0 +1,6 @@
+smbus2
+ros-foxy-robot-localization
+ros-foxy-slam-toolbox
+ros-foxy-navigation2
+ros-foxy-rviz2
+ros-foxy-diagnostics
