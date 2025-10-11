@@ -1,6 +1,10 @@
 smbus2
+ros-foxy-sensor-msgs-py
 ros-foxy-robot-localization
 ros-foxy-slam-toolbox
 ros-foxy-navigation2
 ros-foxy-rviz2
 ros-foxy-diagnostics
+ros-foxy-launch-ros
+ros-foxy-xacro
+ros-foxy-tf2-tools
