@@ -2,17 +2,22 @@
 <package format="3">
   <name>localization</name>
   <version>0.1.0</version>
-  <description>EKF + SLAM Toolbox integration</description>
+  <description>localization stack on Raspberry Pi</description>
   <maintainer email="mizuno0522@gmail.com">Hiroshi Mizuno</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>nav2_map_server</exec_depend>
+  <exec_depend>nav2_amcl</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>robot_localization</exec_depend>
-  <depend>slam_toolbox</depend>
+  <exec_depend>xacro</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
+  <exec_depend>rviz2</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

@@ -6,7 +6,7 @@ find_package(rclpy REQUIRED)
 find_package(robot_localization REQUIRED)
 
 install(
-  DIRECTORY launch config
+  DIRECTORY launch config maps urdf rviz
   DESTINATION share/${PROJECT_NAME}
 )
 
