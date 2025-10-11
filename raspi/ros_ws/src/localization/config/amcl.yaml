@@ -1,0 +1,30 @@
+amcl:
+  ros__parameters:
+    use_sim_time: false
+    base_frame_id: "base_link"
+    odom_frame_id: "odom"
+    scan_topic: "scan"
+    map_topic: "map"
+    update_min_d: 0.2
+    update_min_a: 0.2
+    min_particles: 500
+    max_particles: 2000
+    resample_interval: 1
+    transform_tolerance: 1.0
+    recovery_alpha_slow: 0.0
+    recovery_alpha_fast: 0.0
+    alpha1: 0.2  # 回転に対する回転ノイズ
+    alpha2: 0.2  # 移動に対する回転ノイズ
+    alpha3: 0.2  # 移動に対する移動ノイズ
+    alpha4: 0.2  # 回転に対する移動ノイズ
+    laser_model_type: "likelihood_field"
+    z_hit: 0.5
+    z_short: 0.05
+    z_max: 0.05
+    z_rand: 0.3
+    sigma_hit: 0.2
+    laser_likelihood_max_dist: 2.0
+    do_beamskip: true
+    beam_skip_distance: 0.5
+    beam_skip_threshold: 0.3
+    beam_skip_error_threshold: 0.9
