@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 import rclpy
 from rclpy.node import Node
 from nav_msgs.msg import Odometry
@@ -21,12 +19,12 @@ def read_hall_state():
 
 # === 状態遷移定義（時計回り） ===
 CW_SEQUENCE = [
-    (1, 0, 1),
-    (1, 0, 0),
     (1, 1, 0),
-    (0, 1, 0),
-    (0, 1, 1),
+    (1, 0, 0),
+    (1, 0, 1),
     (0, 0, 1)
+    (0, 1, 1),
+    (0, 1, 0),
 ]
 
 class OdometryNode(Node):
@@ -57,8 +55,7 @@ class OdometryNode(Node):
             try:
                 last_index = CW_SEQUENCE.index(self.last_state)
                 current_index = CW_SEQUENCE.index(current_state)
-                # ✅ 修正：前進時に direction = +1 になるように符号を反転
-                direction = -1 if (current_index - last_index) % self.steps_per_rev == 1 else 1
+                direction = 1 if (current_index - last_index) % self.steps_per_rev == 1 else -1
             except ValueError:
                 direction = 0  # 不正な状態
 
@@ -104,3 +101,4 @@ def main(args=None):
 
 if __name__ == '__main__':
     main()
+
