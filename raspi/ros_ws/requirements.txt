@@ -1,4 +1,6 @@
 smbus2
+python3-libgpiod
+transforms3d
 ros-foxy-sensor-msgs-py
 ros-foxy-robot-localization
 ros-foxy-slam-toolbox
@@ -8,3 +10,4 @@ ros-foxy-diagnostics
 ros-foxy-launch-ros
 ros-foxy-xacro
 ros-foxy-tf2-tools
+ros-foxy-tf-transformations
