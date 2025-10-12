@@ -30,7 +30,7 @@ CW_SEQUENCE = [
 class OdometryNode(Node):
     def __init__(self):
         super().__init__('odometry_node')
-        self.publisher_ = self.create_publisher(Odometry, 'odom', 10)
+        self.publisher_ = self.create_publisher(Odometry, 'odom', 1)
         self.timer = self.create_timer(0.05, self.update_odometry)
 
         self.last_state = read_hall_state()
@@ -55,7 +55,7 @@ class OdometryNode(Node):
             try:
                 last_index = CW_SEQUENCE.index(self.last_state)
                 current_index = CW_SEQUENCE.index(current_state)
-                direction = 1 if (current_index - last_index) % self.steps_per_rev == 1 else -1
+                direction = -1 if (current_index - last_index) % self.steps_per_rev == 1 else 1
             except ValueError:
                 direction = 0  # 不正な状態
 
