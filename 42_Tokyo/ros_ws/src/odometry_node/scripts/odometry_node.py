@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
 import rclpy
 from rclpy.node import Node
 from nav_msgs.msg import Odometry
@@ -101,3 +103,4 @@ def main(args=None):
 
 if __name__ == '__main__':
     main()
+
