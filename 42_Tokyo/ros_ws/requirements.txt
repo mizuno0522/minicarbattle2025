@@ -1,0 +1,5 @@
+smbus2
+ros-foxy-cv-bridge
+ros-foxy-sensor-msgs-py
+ros-foxy-robot-localization
+ros-foxy-rviz2
