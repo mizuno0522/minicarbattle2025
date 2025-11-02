@@ -1,4 +1,8 @@
 smbus2
+opencv-python
+numbpy
+cvxpy
+osqp
 ros-jazzy-cv-bridge
 ros-jazzy-sensor-msgs-py
 ros-jazzy-robot-localization
