@@ -1,5 +1,5 @@
 smbus2
-ros-foxy-cv-bridge
-ros-foxy-sensor-msgs-py
-ros-foxy-robot-localization
-ros-foxy-rviz2
+ros-jazzy-cv-bridge
+ros-jazzy-sensor-msgs-py
+ros-jazzy-robot-localization
+ros-jazzy-rviz2
