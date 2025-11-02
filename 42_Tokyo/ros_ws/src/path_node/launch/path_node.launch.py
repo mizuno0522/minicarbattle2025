@@ -6,8 +6,8 @@ from launch_ros.actions import Node
 def generate_launch_description():
     return LaunchDescription([
         Node(
-            package='mapless_lane_mpc',
-            executable='lane_estimator_node',
+            package='path_node',
+            executable='lane_node',
             name='lane_estimator',
             output='screen',
             parameters=[
@@ -19,8 +19,8 @@ def generate_launch_description():
             ]
         ),
         Node(
-            package='mapless_lane_mpc',
-            executable='mpc_controller_node',
+            package='path_node',
+            executable='mpc_node',
             name='mpc_controller',
             output='screen',
             parameters=[
