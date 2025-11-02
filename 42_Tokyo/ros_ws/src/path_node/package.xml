@@ -11,12 +11,15 @@
 
   <!-- 実行時依存関係 -->
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
   <exec_depend>cv_bridge</exec_depend>
   <exec_depend>opencv-python</exec_depend>
   <exec_depend>numpy</exec_depend>
-  
+  <exec_depend>cvxpy</exec_depend>
+  <exec_depend>osqp</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
