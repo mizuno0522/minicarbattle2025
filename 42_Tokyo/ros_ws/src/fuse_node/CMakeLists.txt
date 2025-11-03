@@ -9,6 +9,7 @@ find_package(geometry_msgs REQUIRED)
 
 # Pythonノードのインストール
 install(PROGRAMS
+  scripts/fuse_node.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

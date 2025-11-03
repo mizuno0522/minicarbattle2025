@@ -2,7 +2,7 @@
 <package format="3">
   <name>fuse_node</name>
   <version>0.0.1</version>
-  <description>IMU node using MPU6050</description>
+  <description>Custom EKF node fusing IMU orientation and raw odometry</description>
 
   <maintainer email="mizuno0522@gmail.com">Hiroshi Mizuno</maintainer>
   <license>MIT</license>
@@ -14,6 +14,7 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
 
   <export>
