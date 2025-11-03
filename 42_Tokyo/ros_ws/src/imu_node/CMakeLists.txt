@@ -10,6 +10,8 @@ find_package(geometry_msgs REQUIRED)
 # Pythonノードのインストール
 install(PROGRAMS
   scripts/imu_node.py
+  scripts/imu_filter.py
+  scripts/madgwick_filter.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
