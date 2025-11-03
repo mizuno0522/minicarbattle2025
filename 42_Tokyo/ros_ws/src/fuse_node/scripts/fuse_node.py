@@ -3,9 +3,11 @@
 
 import math
 import numpy as np
+
 import rclpy
 from rclpy.node import Node
 from rclpy.time import Time
+
 from sensor_msgs.msg import Imu
 from nav_msgs.msg import Odometry
 
@@ -30,7 +32,7 @@ class EkfFuseNode(Node):
 
         # トピック設定
         self.sub_imu = self.create_subscription(Imu, '/imu/orientation', self.imu_cb, 10)
-        self.sub_odom = self.create_subscription(Odometry, '/odom_raw', self.odom_cb, 10)
+        self.sub_odom = self.create_subscription(Odometry, '/odom', self.odom_cb, 10)
         self.pub_fused = self.create_publisher(Odometry, '/fuse_odom', 10)
 
         self.last_time = None
