@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>imu_node</name>
+  <name>fuse_node</name>
   <version>0.0.1</version>
   <description>IMU node using MPU6050</description>
 

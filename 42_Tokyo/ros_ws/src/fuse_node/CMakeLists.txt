@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.5)
-project(imu_node)
+project(fuse_node)
 
 # 必要なパッケージ
 find_package(ament_cmake REQUIRED)
@@ -9,7 +9,6 @@ find_package(geometry_msgs REQUIRED)
 
 # Pythonノードのインストール
 install(PROGRAMS
-  scripts/imu_node.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
