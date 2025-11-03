@@ -7,7 +7,7 @@ def generate_launch_description():
     return LaunchDescription([
         Node(
             package='path_node',
-            executable='lane_node',
+            executable='lane_node.py',
             name='lane_estimator',
             output='screen',
             parameters=[
@@ -20,7 +20,7 @@ def generate_launch_description():
         ),
         Node(
             package='path_node',
-            executable='mpc_node',
+            executable='mpc_node.py',
             name='mpc_controller',
             output='screen',
             parameters=[
