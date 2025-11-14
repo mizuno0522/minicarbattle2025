@@ -6,10 +6,9 @@ from launch_ros.actions import Node
 def generate_launch_description():
     return LaunchDescription([
         Node(
-            package='robot_localization',
-            executable='ekf_node',
+            package='fuse_node',
+            executable='fuse_node.py',
             name='fuse_node',
-            output='screen',
-            parameters=['config/ekf.yaml']
+            output='screen'
         )
     ])
