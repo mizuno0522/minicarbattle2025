@@ -96,10 +96,16 @@ class MPCControllerNode(Node):
         ])
         return A, B
 
-        def on_run(self, msg: Bool):
+    def on_run(self, msg: Bool):
         self.running = msg.data
         if self.running:
             self.get_logger().info("Run = True → MPC loop activated.")
+            # 初期誤差を与えて制御サイクルをスタート
+            self.lateral_error = 0.05   # 仮の横誤差
+            self.heading_error = 0.02   # 仮のヨー誤差
+            self.curvature     = 0.0
+            self.obstacle_dist = 1000.0   # 十分遠い障害物距離
+            self.get_logger().info("初期誤差を設定してMPCを起動しました")
         else:
             self.get_logger().info("Run = False → MPC loop halted.")
             # 停止時はゼロ指令を送る
