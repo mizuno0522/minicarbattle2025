@@ -46,12 +46,12 @@ class VehicleControl:
     def set_steering(self, norm_val):
         pulse = self._map(norm_val, self.steering_cfg)
         self.set_pwm_us(0, pulse)
-        print("set_steering")
+        # print("set_steering")
 
     def set_throttle(self, norm_val):
         pulse = self._map(norm_val, self.throttle_cfg)
         self.set_pwm_us(1, pulse)
-        print("set_throttle")
+        # print("set_throttle")
 
     def _map(self, val, cfg):
         if val > 0:
