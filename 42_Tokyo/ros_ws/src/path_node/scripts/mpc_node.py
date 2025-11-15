@@ -31,12 +31,11 @@ class MPCControllerNode(Node):
         self.a_max = self.declare_parameter('a_max', 1.5).get_parameter_value().double_value
         self.v_min = self.declare_parameter('v_min', 0.0).get_parameter_value().double_value
 
-        # Vehicle param (simple bicycle linearization around current v)
+        # Vehicle param
         self.wheelbase = self.declare_parameter('wheelbase', 0.26).get_parameter_value().double_value
 
-        # Curvature–speed coupling
+        # Curvature–speed coupling and obstacle buffer
         self.kappa_speed_coeff = self.declare_parameter('kappa_speed_coeff', 3.0).get_parameter_value().double_value
-        # Obstacle safety speed cap
         self.obs_buffer = self.declare_parameter('obs_buffer', 0.6).get_parameter_value().double_value
 
         # Internal state
@@ -44,10 +43,11 @@ class MPCControllerNode(Node):
         self.heading_error = 0.0
         self.curvature     = 0.0
         self.obstacle_dist = np.inf
+        self.v_current     = 0.0
+        self.yaw_rate      = 0.0
 
-        self.v_current = 0.0
-        self.yaw_rate   = 0.0
-        self.u_prev = np.array([0.0, 0.0])  # [steer, throttle]
+        # Previous input for rate constraints
+        self.u_prev = np.array([0.0, 0.0])  # [delta, a]
 
         # ROS I/O
         self.sub_lane = self.create_subscription(Float32MultiArray, '/lane_state', self.on_lane, 10)
@@ -68,13 +68,11 @@ class MPCControllerNode(Node):
 
     def build_linearized_matrices(self, v):
         """
-        Discrete linearized model around current v.
         State x = [e_y, e_psi, v, r]^T
-        Input u = [delta, a]^T (steer angle, longitudinal acceleration proxy)
-        Simple approximations:
+        Input u = [delta, a]^T
         e_y(k+1)   = e_y(k) + dt*(v*e_psi)
-        e_psi(k+1) = e_psi(k) + dt*(r)
-        v(k+1)     = v(k) + dt*(a)
+        e_psi(k+1) = e_psi(k) + dt*r
+        v(k+1)     = v(k) + dt*a
         r(k+1)     = r(k) + dt*( (v/wheelbase)*delta )
         """
         dt = self.dt
@@ -94,48 +92,50 @@ class MPCControllerNode(Node):
         return A, B
 
     def control_step(self):
-        # Target speed from curvature & obstacle
+        # Obstacle rule: stop if within buffer, otherwise speed capped by distance
+        safe_dist = self.obs_buffer
+
         v_target_curv = max(self.v_min, self.v_max / (1.0 + self.kappa_speed_coeff * abs(self.curvature)))
-        v_target_obs  = max(self.v_min, min(self.v_max, (self.obstacle_dist - self.obs_buffer)))
+        if np.isfinite(self.obstacle_dist) and self.obstacle_dist <= safe_dist:
+            v_target_obs = 0.0
+        else:
+            # linear cap by available free space beyond buffer
+            v_target_obs = min(self.v_max, max(0.0, (self.obstacle_dist - safe_dist)))
+
         v_ref = min(v_target_curv, v_target_obs, self.v_max)
 
         # Build MPC problem
         N  = self.N
         A, B = self.build_linearized_matrices(self.v_current)
 
-        x = cp.Variable((4, N+1))
-        u = cp.Variable((2, N))  # [delta, a]
-        du = cp.Variable((2, N)) # input rate proxy
-
-        # Initial state
-        x0 = np.array([self.lateral_error, self.heading_error, self.v_current, self.yaw_rate])
-
+        x  = cp.Variable((4, N+1))
+        u  = cp.Variable((2, N))   # [delta, a]
+        # Rate proxy via differences against previous input
         cost = 0
         constraints = []
 
-        # Dynamics
-        constraints += [x[:,0] == x0]
+        constraints += [x[:,0] == np.array([self.lateral_error, self.heading_error, self.v_current, self.yaw_rate])]
         for k in range(N):
             constraints += [x[:,k+1] == A @ x[:,k] + B @ u[:,k]]
-            # Actuator bounds
+            # actuator bounds
             constraints += [cp.abs(u[0,k]) <= self.steer_lim]
             constraints += [u[1,k] <= self.a_max, u[1,k] >= -self.a_max]
-            # Speed bounds
-            constraints += [x[2,k] <= self.v_max, x[2,k] >= self.v_min]
-            # Steering rate (approx via du)
-            if k == 0:
-                du_k = u[:,k] - self.u_prev
-            else:
-                du_k = u[:,k] - u[:,k-1]
+            # speed bounds (allow full stop)
+            constraints += [x[2,k] <= self.v_max, x[2,k] >= 0.0]
+
+            # rate limits via input deltas
+            du_k = u[:,k] - (self.u_prev if k == 0 else u[:,k-1])
             constraints += [cp.abs(du_k[0]) <= self.steer_rate_lim * self.dt]
             constraints += [cp.abs(du_k[1]) <= self.a_max * self.dt]
+
+            # stage cost
             cost += self.w_e_y   * cp.square(x[0,k])
             cost += self.w_e_psi * cp.square(x[1,k])
             cost += self.w_v_err * cp.square(x[2,k] - v_ref)
             cost += self.w_r     * cp.square(x[3,k])
             cost += self.w_du    * cp.sum_squares(du_k)
 
-        # Terminal cost
+        # terminal cost
         cost += self.w_e_y   * cp.square(x[0,N])
         cost += self.w_e_psi * cp.square(x[1,N])
         cost += self.w_v_err * cp.square(x[2,N] - v_ref)
@@ -154,16 +154,17 @@ class MPCControllerNode(Node):
 
         u0 = u.value[:,0]
         delta_cmd = float(np.clip(u0[0], -self.steer_lim, self.steer_lim))
-        # Integrate acceleration to speed command as forward velocity
-        v_cmd = float(np.clip(self.v_current + self.dt * u0[1], self.v_min, self.v_max))
+        v_cmd     = float(np.clip(self.v_current + self.dt * u0[1], 0.0, self.v_max))
 
-        # Publish as Twist: linear.x = speed, angular.z = steering angle
+        # small deadband to avoid chatter near stop
+        if v_target_obs == 0.0 and v_cmd < 1e-3:
+            v_cmd = 0.0
+
         tw = Twist()
-        tw.linear.x = v_cmd
+        tw.linear.x  = v_cmd
         tw.angular.z = delta_cmd
         self.pub_cmd.publish(tw)
 
-        # Store for rate constraint
         self.u_prev = u0
 
 def main():
@@ -173,8 +174,10 @@ def main():
         rclpy.spin(node)
     except KeyboardInterrupt:
         pass
-    node.destroy_node()
-    rclpy.shutdown()
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 if __name__ == '__main__':
     main()
