@@ -6,6 +6,7 @@ from rclpy.node import Node
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from std_msgs.msg import Float32MultiArray
+from std_msgs.msg import Bool 
 import numpy as np
 import cvxpy as cp
 
@@ -13,6 +14,9 @@ class MPCControllerNode(Node):
     def __init__(self):
         super().__init__('mpc_controller_node')
 
+        # Internal state
+        self.running = False   # 走行開始フラグ
+        
         # Horizon and dt
         self.N = self.declare_parameter('horizon', 15).get_parameter_value().integer_value
         self.dt = self.declare_parameter('dt', 0.05).get_parameter_value().double_value
@@ -52,6 +56,7 @@ class MPCControllerNode(Node):
         # ROS I/O
         self.sub_lane = self.create_subscription(Float32MultiArray, '/lane_state', self.on_lane, 10)
         self.sub_odom = self.create_subscription(Odometry, '/fuse_odom', self.on_odom, 20)
+        self.sub_run  = self.create_subscription(Bool, '/run', self.on_run, 10)
         self.pub_cmd  = self.create_publisher(Twist, '/cmd_vel', 10)
 
         self.timer = self.create_timer(self.dt, self.control_step)
@@ -91,7 +96,22 @@ class MPCControllerNode(Node):
         ])
         return A, B
 
+        def on_run(self, msg: Bool):
+        self.running = msg.data
+        if self.running:
+            self.get_logger().info("Run = True → MPC loop activated.")
+        else:
+            self.get_logger().info("Run = False → MPC loop halted.")
+            # 停止時はゼロ指令を送る
+            tw = Twist()
+            tw.linear.x = 0.0
+            tw.angular.z = 0.0
+            self.pub_cmd.publish(tw)
+            
     def control_step(self):
+        if not self.running:
+            return  # 停止中は制御ループをスキップ
+        
         # Obstacle rule: stop if within buffer, otherwise speed capped by distance
         safe_dist = self.obs_buffer
 
