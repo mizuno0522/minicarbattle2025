@@ -33,7 +33,7 @@ def depth_to_points(roi_depth, fx, fy, cx, cy, y0):
     """
     h, w = roi_depth.shape
     ys, xs = np.mgrid[y0:y0+h, 0:w]
-    z = roi_depth.reshape(-1)
+    z = roi_depth.reshape(-1) / 1000.0
     valid = np.isfinite(z) & (z > 0.05) & (z < 10.0)
     xs = xs.reshape(-1)[valid]
     ys = ys.reshape(-1)[valid]
@@ -158,6 +158,7 @@ def extract_lane_boundaries(ipm_img):
     right_group = centers[labels.flatten()==(1 if cxy[0,0]<cxy[1,0] else 0)]
     # Fit polyline along forward axis by linear regression y vs x per group (or spline)
     # We'll compute average lateral positions per forward slice
+    
     def group_poly(group):
         if group.shape[0] < 3:
             return None
@@ -231,16 +232,13 @@ class LaneEstimatorNode(Node):
         self.cx = self.declare_parameter('cx', 160.0).get_parameter_value().double_value
         self.cy = self.declare_parameter('cy', 120.0).get_parameter_value().double_value
         self.roi_ratio = self.declare_parameter('roi_ratio', 0.5).get_parameter_value().double_value
-
         self.pitch_rad = 0.0
         self.heading_rad = 0.0
         self.speed_mps = 0.0
         self.yaw_rate = 0.0
-
         self.sub_depth = self.create_subscription(Image, '/depth_image', self.on_depth, 10)
         self.sub_odom  = self.create_subscription(Odometry, '/fuse_odom', self.on_odom, 20)
         self.pub_lane  = self.create_publisher(Float32MultiArray, '/lane_state', 10)
-
         self.get_logger().info('LaneEstimatorNode started.')
 
     def on_odom(self, msg: Odometry):
@@ -271,10 +269,8 @@ class LaneEstimatorNode(Node):
             return
         if depth is None:
             return
-
         # 2.1 ROI selection
         roi, y0 = select_ground_roi(depth, roi_ratio=self.roi_ratio, pitch_rad=self.pitch_rad)
-
         # 2.2 Road plane estimation via RANSAC
         K = np.array([[self.fx, 0, self.cx],
                       [0, self.fy, self.cy],
@@ -285,14 +281,11 @@ class LaneEstimatorNode(Node):
             self.get_logger().warn('Plane estimation failed; skipping frame.')
             return
         n, d = plane
-
         # Bird's-eye IPM projection
         ipm = build_ipm_homography(n, d, K)
         ipm_img, grid_scale = project_image_to_plane(roi, y0, ipm, sample_step=2)
-
         # 2.3 Lane boundary extraction
         left_fit, right_fit, _vis = extract_lane_boundaries(ipm_img)
-
         # Centerline heading & curvature
         theta_center, curvature = estimate_centerline_and_curvature(left_fit, right_fit, ipm_img.shape[0])
         if theta_center is None:
@@ -302,13 +295,11 @@ class LaneEstimatorNode(Node):
         else:
             # heading error = vehicle yaw - centerline heading
             heading_error = self.heading_rad - theta_center
-
         # 2.4 Lateral error & obstacle distance
         lateral_error = compute_lateral_error(ipm_img, grid_scale)
         if lateral_error is None:
             lateral_error = 0.0
         obstacle_dist = estimate_obstacle_distance(ipm_img, grid_scale)
-
         # Publish lane_state = [lateral_error, heading_error, curvature, obstacle_distance]
         arr = Float32MultiArray()
         arr.data = [float(lateral_error), float(heading_error), float(curvature), float(obstacle_dist)]
