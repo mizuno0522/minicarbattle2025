@@ -11,5 +11,13 @@ def generate_launch_description():
             executable='imu_node.py',
             name='imu_node',
             output='screen'
+        ),
+
+        # 姿勢推定ノード（Madgwickフィルタ）
+        Node(
+            package='imu_node',
+            executable='imu_filter.py',
+            name='imu_filter',
+            output='screen'
         )
     ])
