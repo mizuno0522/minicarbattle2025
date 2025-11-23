@@ -12,7 +12,7 @@ class EdgeDetectorNode(Node):
     def __init__(self):
         super().__init__('edge_detector_node')
         self.bridge = CvBridge()
-        self.sub = self.create_subscription(Image, '/camera/depth/image_raw', self.cb, 10)
+        self.sub = self.create_subscription(Image, '/depth_image', self.cb, 10)
         self.pub_edge = self.create_publisher(Image, '/edge_mask', 10)
         self.pub_debug = self.create_publisher(Image, '/edge_debug', 10)
         # Parameters

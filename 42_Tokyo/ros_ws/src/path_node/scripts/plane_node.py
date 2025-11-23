@@ -85,7 +85,7 @@ class PlaneEstimatorNode(Node):
     def __init__(self):
         super().__init__('plane_estimator_node')
         # Parameters
-        self.declare_parameter('input_cloud_topic', '/tof_camera/point_cloud')
+        self.declare_parameter('input_cloud_topic', '/point_cloud')
         self.declare_parameter('ransac_distance_threshold', 0.02)  # meters
         self.declare_parameter('num_iterations', 300)
         self.declare_parameter('up_axis', [0.0, 0.0, 1.0])
@@ -105,7 +105,7 @@ class PlaneEstimatorNode(Node):
         # Extract XYZ from PointCloud2
         try:
             gen = pc2.read_points(msg, field_names=('x', 'y', 'z'), skip_nans=True)
-            pts = np.array(list(gen), dtype=np.float32)
+            pts = np.array([ [x, y, z] for x, y, z in gen ], dtype=np.float32)
         except Exception as e:
             self.get_logger().warn(f'Failed to parse PointCloud2: {e}')
             return

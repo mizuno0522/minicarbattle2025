@@ -38,7 +38,7 @@ class FusionLaneNode(Node):
         self.try_fuse()
 
     def cb_floor(self, msg: PointCloud2):
-        pts = np.asarray([p for p in pc2.read_points(msg, skip_nans=True, field_names=('x','y','z'))], dtype=np.float32)
+        pts = np.array([[x, y, z] for x, y, z in pc2.read_points(msg, field_names=('x','y','z'), skip_nans=True)], dtype=np.float32)
         self.latest_floor = (pts, msg.header)
         self.try_fuse()
 
