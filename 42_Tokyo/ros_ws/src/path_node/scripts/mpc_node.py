@@ -3,17 +3,17 @@
 
 import rclpy
 from rclpy.node import Node
-from geometry_msgs.msg import Twist
-from std_msgs.msg import Float32MultiArray, Bool
 import numpy as np
 import cvxpy as cp
 import cv2
 from cv_bridge import CvBridge
+from geometry_msgs.msg import Twist, PoseArray
+from std_msgs.msg import Float32MultiArray, Bool
+from sensor_msgs.msg import Image
 
 class MPCNode(Node):
     def __init__(self):
         super().__init__('mpc_node')
-
         # Parameters
         self.dt = 0.05
         self.N = 10
@@ -21,7 +21,6 @@ class MPCNode(Node):
         self.stop_buffer = 0.5
         self.wheelbase = 0.26
         self.steer_lim = np.deg2rad(30.0)
-
         # State
         self.e_y = 0.0
         self.e_psi = 0.0
@@ -29,45 +28,37 @@ class MPCNode(Node):
         self.obstacle_dist = np.inf
         self.running = False
         self.u_prev = np.array([0.0])  # delta only
-
         # ROS I/O
-        self.sub_lane = self.create_subscription(Float32MultiArray, '/lane_state', self.on_lane, 10)
+        self.bridge = CvBridge()
+        self.sub_waypoints = self.create_subscription(PoseArray, '/waypoints', self.on_waypoints, 10)
+        self.sub_lane_mask = self.create_subscription(Image, '/lane_mask', self.on_lane_mask, 10)
         self.sub_run  = self.create_subscription(Bool, '/run', self.on_run, 10)
         self.pub_cmd  = self.create_publisher(Twist, '/cmd_vel', 10)
         self.pub_debug = self.create_publisher(Float32MultiArray, '/mpc_debug', 10)
-
         self.timer = self.create_timer(self.dt, self.control_step)
-        self.get_logger().info('SimpleMPCNode started.')
+        self.get_logger().info('MPCNode started, subscribed to /waypoints and /lane_mask.')
 
-    def on_lane(self, msg: Image):
+    # 経路追従誤差は /waypoints から計算
+    def on_waypoints(self, msg: PoseArray):
+        if len(msg.poses) == 0:
+            return
+        wp = msg.poses[0].position
+        self.e_y = wp.y
+        self.e_psi = np.arctan2(wp.y, wp.x)
+
+    # 障害物距離は /lane_mask から計算
+    def on_lane_mask(self, msg: Image):
         try:
             img = self.bridge.imgmsg_to_cv2(msg, desired_encoding='mono8')
             H, W = img.shape
             cx = W // 2
             cy = H // 2
-
-            # lane centerline (簡易: 各行の白ピクセル平均)
-            ys, xs = np.where(img > 0)
-            if len(xs) > 0:
-                mean_x = np.mean(xs)
-                mean_y = np.mean(ys)
-                # 横ずれ: 画像中心との差をメートル換算
-                self.e_y = (mean_x - cx) * 0.05  # grid_resolutionに合わせる
-                # 角度誤差: 中心線の傾き
-                coeffs = np.polyfit(ys, xs, 1)
-                slope = coeffs[0]
-                self.e_psi = np.arctan(slope)  # heading error
-            else:
-                self.e_y = 0.0
-                self.e_psi = 0.0
-
-            # 障害物距離: 前方方向で最初に黒になるまでの距離
+            # 前方中央列の白ピクセル長さを障害物距離に換算
             forward_line = img[0:cy, cx]
             free_len = np.sum(forward_line > 0)
             self.obstacle_dist = free_len * 0.05  # grid_resolutionに合わせる
-
         except Exception as e:
-            self.get_logger().warn(f'Lane processing failed: {e}')
+            self.get_logger().warn(f'Lane mask processing failed: {e}')
 
     def on_run(self, msg: Bool):
         self.running = msg.data
@@ -75,13 +66,13 @@ class MPCNode(Node):
         if self.running:
             self.get_logger().info("Run = True → MPC loop activated.")
             tw.linear.x  = 0.2
-            tw.angular.z = 0
+            tw.angular.z = 0.0
         else:
             self.get_logger().info("Run = False → MPC loop halted.")
             tw.linear.x = 0.0
             tw.angular.z = 0.0
         self.pub_cmd.publish(tw)
-        
+
     def build_AB(self, v):
         dt = self.dt
         L = self.wheelbase
@@ -130,26 +121,23 @@ class MPCNode(Node):
         # Publish command
         tw = Twist()
         tw.linear.x = v_cmd
-        tw.angular.z = (v_cmd/self.wheelbase)*delta_cmd  # yaw rate command
+        tw.angular.z = (v_cmd/self.wheelbase)*delta_cmd
         self.pub_cmd.publish(tw)
         # Debug output
         dbg = Float32MultiArray()
         dbg.data = [
-            float(self.e_y),          # 入力: lateral_error
-            float(self.e_psi),        # 入力: heading_error
-            float(self.obstacle_dist),# 入力: obstacle_dist
-            float(delta_cmd),         # 出力: steering command
-            float(v_cmd)              # 出力: velocity command
+            float(self.e_y),          # lateral_error
+            float(self.e_psi),        # heading_error
+            float(self.obstacle_dist),# obstacle_dist
+            float(delta_cmd),         # steering command
+            float(v_cmd)              # velocity command
         ]
         self.pub_debug.publish(dbg)
 
 def main():
     rclpy.init()
     node = MPCNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
+    rclpy.spin(node)
     node.destroy_node()
     rclpy.shutdown()
 

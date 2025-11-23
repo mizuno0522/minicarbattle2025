@@ -9,6 +9,7 @@ from cv_bridge import CvBridge
 from sensor_msgs.msg import Image
 from nav_msgs.msg import Path
 from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseArray
 
 class CenterlinePlannerNode(Node):
     def __init__(self):
@@ -16,6 +17,7 @@ class CenterlinePlannerNode(Node):
         self.bridge = CvBridge()
         self.sub = self.create_subscription(Image, '/lane_mask', self.cb, 10)
         self.pub_path = self.create_publisher(Path, '/planned_path', 10)
+        self.pub_waypoints = self.create_publisher(PoseArray, '/waypoints', 10)
         # Parameters
         self.declare_parameter('skeleton_prune_minlen_px', 10)
         self.declare_parameter('arc_resample_m', 0.2)
@@ -26,28 +28,23 @@ class CenterlinePlannerNode(Node):
         lane = self.bridge.imgmsg_to_cv2(msg, desired_encoding='mono8')
         if lane is None or lane.size == 0:
             return
-
         # Skeletonization (Zhang-Suen or OpenCV ximgproc alternative; here thin by morphology)
         skel = self.morph_skeleton(lane)
-
         # Choose forward branch: prioritize pixels ahead of robot center
         H, W = skel.shape
         cx, cy = W//2, H//2
         ys, xs = np.where(skel > 0)
         if len(xs) < 10:
             return
-
         # Simple forward filter: keep points with y < cy (ahead)
         mask_forward = ys < cy
         xs_f = xs[mask_forward]
         ys_f = ys[mask_forward]
         if len(xs_f) < 10:
             xs_f, ys_f = xs, ys  # fallback
-
         # Order points by increasing y (forward) then smooth and resample
         idx = np.argsort(ys_f)
         pts_px = np.column_stack([xs_f[idx], ys_f[idx]]).astype(np.float32)
-
         # Fit and smooth by moving average
         window = 7
         if len(pts_px) >= window:
@@ -55,21 +52,20 @@ class CenterlinePlannerNode(Node):
             xs_s = cv2.filter2D(pts_px[:,0], -1, kernel.squeeze(), borderType=cv2.BORDER_REPLICATE)
             ys_s = cv2.filter2D(pts_px[:,1], -1, kernel.squeeze(), borderType=cv2.BORDER_REPLICATE)
             pts_px = np.column_stack([xs_s, ys_s])
-
         # Resample by arc length in meters
         res = self.get_parameter('grid_resolution').get_parameter_value().double_value
         step_m = self.get_parameter('arc_resample_m').get_parameter_value().double_value
         pts_m = (pts_px - np.array([cx, cy])) * res  # robot at (0,0), x right, y down -> map y needs sign flip
         pts_m[:,1] = -pts_m[:,1]  # y forward
-
         path_pts = self.arc_resample(pts_m, step_m)
         if len(path_pts) == 0:
             return
-
         # Publish Path in base_link frame
         path = Path()
         path.header = msg.header
         path.header.frame_id = 'base_link'
+        waypoints = PoseArray()
+        waypoints.header = path.header
         for x, y in path_pts:
             ps = PoseStamped()
             ps.header = path.header
@@ -77,7 +73,11 @@ class CenterlinePlannerNode(Node):
             ps.pose.position.y = float(y)
             ps.pose.orientation.w = 1.0
             path.poses.append(ps)
+            # also add to PoseArray
+            wp = ps.pose
+            waypoints.poses.append(wp)
         self.pub_path.publish(path)
+        self.pub_waypoints.publish(waypoints)
 
     def morph_skeleton(self, img_bin):
         # Ensure binary
