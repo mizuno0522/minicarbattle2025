@@ -7,10 +7,12 @@ from geometry_msgs.msg import Twist
 from std_msgs.msg import Float32MultiArray, Bool
 import numpy as np
 import cvxpy as cp
+import cv2
+from cv_bridge import CvBridge
 
-class SimpleMPCNode(Node):
+class MPCNode(Node):
     def __init__(self):
-        super().__init__('simple_mpc_node')
+        super().__init__('mpc_node')
 
         # Parameters
         self.dt = 0.05
@@ -37,10 +39,35 @@ class SimpleMPCNode(Node):
         self.timer = self.create_timer(self.dt, self.control_step)
         self.get_logger().info('SimpleMPCNode started.')
 
-    def on_lane(self, msg: Float32MultiArray):
-        d = msg.data
-        if len(d) >= 4:
-            self.e_y, self.e_psi, _, self.obstacle_dist = d
+    def on_lane(self, msg: Image):
+        try:
+            img = self.bridge.imgmsg_to_cv2(msg, desired_encoding='mono8')
+            H, W = img.shape
+            cx = W // 2
+            cy = H // 2
+
+            # lane centerline (簡易: 各行の白ピクセル平均)
+            ys, xs = np.where(img > 0)
+            if len(xs) > 0:
+                mean_x = np.mean(xs)
+                mean_y = np.mean(ys)
+                # 横ずれ: 画像中心との差をメートル換算
+                self.e_y = (mean_x - cx) * 0.05  # grid_resolutionに合わせる
+                # 角度誤差: 中心線の傾き
+                coeffs = np.polyfit(ys, xs, 1)
+                slope = coeffs[0]
+                self.e_psi = np.arctan(slope)  # heading error
+            else:
+                self.e_y = 0.0
+                self.e_psi = 0.0
+
+            # 障害物距離: 前方方向で最初に黒になるまでの距離
+            forward_line = img[0:cy, cx]
+            free_len = np.sum(forward_line > 0)
+            self.obstacle_dist = free_len * 0.05  # grid_resolutionに合わせる
+
+        except Exception as e:
+            self.get_logger().warn(f'Lane processing failed: {e}')
 
     def on_run(self, msg: Bool):
         self.running = msg.data
@@ -118,7 +145,7 @@ class SimpleMPCNode(Node):
 
 def main():
     rclpy.init()
-    node = SimpleMPCNode()
+    node = MPCNode()
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
