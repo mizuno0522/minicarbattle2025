@@ -14,8 +14,6 @@ find_package(cv_bridge REQUIRED)
 # Pythonノードのインストール
 install(
   PROGRAMS
-    scripts/plane_node.py
-    scripts/edge_node.py
     scripts/lane_node.py
     scripts/center_node.py
     scripts/mpc_node.py
