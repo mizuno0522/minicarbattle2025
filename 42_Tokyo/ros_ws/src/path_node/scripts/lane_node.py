@@ -14,18 +14,14 @@ class DepthLaneMaskNode(Node):
         self.bridge = CvBridge()
 
         # Parameters
-        self.declare_parameter('input_topic', '/depth_image')
-        self.declare_parameter('output_topic', '/lane_mask')
         self.declare_parameter('min_dist', 0.2)   # m, too close = obstacle
         self.declare_parameter('max_dist', 2.0)   # m, too far = ignore
         self.declare_parameter('morph_kernel', 3) # px, noise removal
 
         # I/O
-        input_topic = self.get_parameter('input_topic').get_parameter_value().string_value
-        output_topic = self.get_parameter('output_topic').get_parameter_value().string_value
-        self.sub = self.create_subscription(Image, input_topic, self.cb, 10)
-        self.pub = self.create_publisher(Image, output_topic, 10)
-
+        self.sub = self.create_subscription(Image, '/depth_image', self.cb, 10)
+        self.pub = self.create_publisher(Image, '/lane_mask', 10)
+        
         self.get_logger().info(f'DepthLaneMaskNode started. Subscribing {input_topic}, publishing {output_topic}')
 
     def cb(self, msg: Image):
