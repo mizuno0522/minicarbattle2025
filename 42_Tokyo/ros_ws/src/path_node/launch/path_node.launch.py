@@ -5,7 +5,7 @@ from launch_ros.actions import Node
 
 def generate_launch_description():
     return LaunchDescription([
-        # DepthLaneMaskNode
+        # DepthLaneMask node
         Node(
             package='path_node',
             executable='lane_node.py',
@@ -17,7 +17,7 @@ def generate_launch_description():
                 {'morph_kernel': 3}    # px, noise removal
             ]
         ),
-        # Centerline planner node
+        # CenterlinePlanner node
         Node(
             package='path_node',
             executable='center_node.py',
