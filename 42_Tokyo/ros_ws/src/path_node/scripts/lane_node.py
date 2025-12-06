@@ -14,15 +14,15 @@ class DepthLaneMaskNode(Node):
         self.bridge = CvBridge()
 
         # Parameters
-        self.declare_parameter('min_dist', 0.2)   # m, too close = obstacle
-        self.declare_parameter('max_dist', 2.0)   # m, too far = ignore
+        self.declare_parameter('min_dist', 1.0)   # mm, too close = obstacle
+        self.declare_parameter('max_dist', 2.0)   # mm, too far = ignore
         self.declare_parameter('morph_kernel', 3) # px, noise removal
 
         # I/O
         self.sub = self.create_subscription(Image, '/depth_image', self.cb, 10)
         self.pub = self.create_publisher(Image, '/lane_mask', 10)
         
-        self.get_logger().info(f'DepthLaneMaskNode started. Subscribing {input_topic}, publishing {output_topic}')
+        self.get_logger().info(f'DepthLaneMaskNode started.')
 
     def cb(self, msg: Image):
         try:
@@ -35,7 +35,10 @@ class DepthLaneMaskNode(Node):
             kernel_size = self.get_parameter('morph_kernel').get_parameter_value().integer_value
 
             # 有効距離範囲を白領域に
-            mask = np.logical_and(depth > min_dist, depth < max_dist).astype(np.uint8) * 255
+            depth_m = depth.astype(np.float32) / 1000.0
+            mask = np.logical_not(depth > min_dist).astype(np.uint8) * 255
+            mask = mask.astype(np.uint8)  # 念のため明示的にキャスト
+            
 
             # ノイズ除去（モルフォロジー開閉処理）
             kernel = np.ones((kernel_size, kernel_size), np.uint8)
