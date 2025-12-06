@@ -19,7 +19,7 @@ def generate_launch_description():
             name='lane_mask_node',
             output='screen',
             parameters=[
-                {'min_dist': 0.2},     # m, too close = obstacle
+                {'min_dist': 1.0},     # m, too close = obstacle
                 {'max_dist': 2.0},     # m, too far = ignore
                 {'morph_kernel': 3}    # px, noise removal
             ]
