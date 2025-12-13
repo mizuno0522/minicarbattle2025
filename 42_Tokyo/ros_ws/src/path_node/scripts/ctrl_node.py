@@ -81,15 +81,23 @@ class ControllerNode(Node):
             v_cmd = 0.0
             delta_cmd = 0.0
         else:
-            v_cmd = self.v_set
             # 簡易比例制御: 横方向誤差と進行方向誤差からステア角を計算
             delta_cmd = -(self.k_y * self.e_y + self.k_psi * self.e_psi)
             delta_cmd = np.clip(delta_cmd, -self.steer_lim, self.steer_lim)
+
+            # --- 追加処理: ステア角に応じて速度を落とす ---
+            # 直進時は v_set、最大舵角時は v_set * 0.5 まで落とす
+            steer_ratio = abs(delta_cmd) / self.steer_lim   # 0.0～1.0
+            speed_scale = 1.0 - 0.5 * steer_ratio           # 1.0 → 0.5
+            v_cmd = self.v_set * speed_scale
+            # ---------------------------------------------
+
         # Publish command
         tw = Twist()
         tw.linear.x = v_cmd
         tw.angular.z = (v_cmd/self.wheelbase)*delta_cmd
         self.pub_cmd.publish(tw)
+
         # Debug output
         dbg = Float32MultiArray()
         dbg.data = [
