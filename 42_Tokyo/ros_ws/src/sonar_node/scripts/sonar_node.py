@@ -23,7 +23,7 @@ class SonarNode(Node):
         }
 
         # Publisherをセンサーごとに作成
-        self.publishers = {
+        self.pub_map = {
             name: self.create_publisher(Range, f'/sonar/{name}', 10)
             for name in self.channel_map.values()
         }
@@ -84,7 +84,7 @@ class SonarNode(Node):
         else:
             msg.range = distance_cm / 100.0  # cm→m
 
-        self.publishers[name].publish(msg)
+        self.pub_map[name].publish(msg)
         self.get_logger().info(f"{name}: {msg.range:.2f} m")
 
 def main(args=None):
