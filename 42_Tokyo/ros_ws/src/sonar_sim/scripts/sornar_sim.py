@@ -15,11 +15,11 @@ class MultiSonarNode(Node):
 
         # 5つのセンサー用Publisher
         self.publishers = {
-            "front_center": self.create_publisher(Range, 'ultrasonic/front_center', 10),
-            "front_left": self.create_publisher(Range, 'ultrasonic/front_left', 10),
-            "front_right": self.create_publisher(Range, 'ultrasonic/front_right', 10),
-            "side_left": self.create_publisher(Range, 'ultrasonic/side_left', 10),
-            "side_right": self.create_publisher(Range, 'ultrasonic/side_right', 10),
+            "front_center": self.create_publisher(Range, 'sonar/front_center', 10),
+            "front_left": self.create_publisher(Range, 'sonar/front_left', 10),
+            "front_right": self.create_publisher(Range, 'sonar/front_right', 10),
+            "side_left": self.create_publisher(Range, 'sonar/side_left', 10),
+            "side_right": self.create_publisher(Range, 'sonar/side_right', 10),
         }
 
         self.map = None
@@ -88,7 +88,7 @@ class MultiSonarNode(Node):
         msg.max_range = 2.0
         msg.range = dist
         self.publishers[name].publish(msg)
-        self.get_logger().info(f"{name}: {dist:.2f} m")
+        # self.get_logger().info(f"{name}: {dist:.2f} m")
 
 def main(args=None):
     rclpy.init(args=args)
