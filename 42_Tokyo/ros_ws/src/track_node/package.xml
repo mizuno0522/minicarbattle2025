@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>tof_node</name>
+  <name>track_node</name>
   <version>0.1.0</version>
   <description>ROS2 node to publish a Circular track map</description>
   <maintainer email="mizuno0522@gmail.com">Hiroshi Mizuno</maintainer>
