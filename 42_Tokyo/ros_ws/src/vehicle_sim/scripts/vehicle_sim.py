@@ -22,9 +22,9 @@ class VehicleNode(Node):
         self.timer = self.create_timer(0.05, self.update)  # 20Hz更新
 
         # 車両状態
-        self.x = 0.0
-        self.y = 0.0
-        self.yaw = 0.0
+        self.x = 2.0   # コース中央付近
+        self.y = 1.0
+        self.yaw = 1.57  # 90度向き
         self.v = 0.0
         self.steer_angle = 0.0
 
