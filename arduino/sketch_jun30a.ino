@@ -29,7 +29,6 @@ uint8_t checksum_recv;
 const int STEER_LEFT_US   = 1100;
 const int STEER_CENTER_US = 1500;
 const int STEER_RIGHT_US  = 1900;
-
 // Throttle (ESC)
 const int THROTTLE_REV_US     = 1100;
 const int THROTTLE_NEUTRAL_US = 1500;
@@ -43,37 +42,41 @@ unsigned long invalid_cmd_count = 0;
 // ================================
 // ==== ULTRASONIC SENSOR PART ====
 // ================================
-
 // TRIG: 2,4,6,8,10
 // ECHO: 3,5,7,9,11
 const int trigPins[5] = {2, 4, 6, 8, 10};
 const int echoPins[5] = {3, 5, 7, 9, 11};
-
 unsigned long lastUltrasonicTime = 0;
 const unsigned long ultrasonicInterval = 30;  // 30msごとに1つ測定
 int currentSensor = 0;
 
+// ================================
+// ==== 距離測定（mm単位） ====
+// ================================
 long measureDistance(int trigPin, int echoPin) {
   digitalWrite(trigPin, LOW);
   delayMicroseconds(2);
   digitalWrite(trigPin, HIGH);
   delayMicroseconds(10);
   digitalWrite(trigPin, LOW);
-
   long duration = pulseIn(echoPin, HIGH, 30000);
-  long distance = duration / 58;
-  return distance;
+  // duration[μs] → mm
+  // 距離(mm) = duration * 0.1715
+  long distance_mm = duration * 1715L / 10000L;
+  return distance_mm;
 }
 
-void sendBinaryFrame(byte channel, unsigned int distance) {
-  byte stx = 0x02;
-  byte etx = 0x03;
-  byte highByte = (distance >> 8) & 0xFF;
-  byte lowByte  = distance & 0xFF;
+// ================================
+// ==== ソナー送信（XOR方式） ====
+// ================================
+void sendBinaryFrame(byte channel, unsigned int distance_mm) {
+  byte stx = STX;
+  byte etx = ETX;
+  byte highByte = (distance_mm >> 8) & 0xFF;
+  byte lowByte  = distance_mm & 0xFF;
 
-  // チェックサムは「加算」
-  byte checksum = (channel + highByte + lowByte) & 0xFF;
-
+  // XOR チェックサム
+  byte checksum = stx ^ channel ^ highByte ^ lowByte;
   Serial.write(stx);
   Serial.write(channel);
   Serial.write(highByte);
@@ -88,7 +91,6 @@ void sendBinaryFrame(byte channel, unsigned int distance) {
 
 void applyCommand(uint8_t cmd, int8_t value) {
   value = constrain(value, -100, 100);
-
   if (cmd == 0x01) {  // Steering
     int pwm;
     if (value >= 0) {
@@ -98,7 +100,6 @@ void applyCommand(uint8_t cmd, int8_t value) {
     }
     steering.writeMicroseconds(pwm);
   }
-
   else if (cmd == 0x02) {  // Throttle
     int pwm;
     if (value >= 0) {
@@ -116,13 +117,10 @@ void applyCommand(uint8_t cmd, int8_t value) {
 
 void setup() {
   Serial.begin(115200);
-
-  steering.attach(12);   // steering PWM
-  esc.attach(13);        // Throttle PWM
-
+  steering.attach(12);
+  esc.attach(13);
   steering.writeMicroseconds(STEER_CENTER_US);
   esc.writeMicroseconds(THROTTLE_NEUTRAL_US);
-
   for (int i = 0; i < 5; i++) {
     pinMode(trigPins[i], OUTPUT);
     pinMode(echoPins[i], INPUT);
@@ -141,9 +139,7 @@ void loop() {
   // ============================
   while (Serial.available()) {
     uint8_t b = Serial.read();
-
     switch (state) {
-
       case WAIT_STX:
         if (b == STX) {
           state = READ_CMD;
@@ -151,27 +147,22 @@ void loop() {
           frame_error_count++;
         }
         break;
-
       case READ_CMD:
         cmd = b;
         state = READ_VAL;
         break;
-
       case READ_VAL:
         ctrl_value = (int8_t)b;
         state = READ_CHECKSUM;
         break;
-
       case READ_CHECKSUM:
         checksum_recv = b;
         state = WAIT_ETX;
         break;
-
       case WAIT_ETX:
         if (b == ETX) {
-
-          // ★ チェックサムは「加算」
-          uint8_t checksum_calc = (STX + cmd + (uint8_t)ctrl_value) & 0xFF;
+          // XOR チェックサムに統一
+          uint8_t checksum_calc = STX ^ cmd ^ (uint8_t)ctrl_value;
 
           if (checksum_calc == checksum_recv) {
             if (cmd == 0x01 || cmd == 0x02) {
@@ -182,11 +173,9 @@ void loop() {
           } else {
             checksum_error_count++;
           }
-
         } else {
           frame_error_count++;
         }
-
         state = WAIT_STX;
         break;
     }
@@ -198,12 +187,9 @@ void loop() {
   unsigned long now = millis();
   if (now - lastUltrasonicTime >= ultrasonicInterval) {
     lastUltrasonicTime = now;
-
-    long dist = measureDistance(trigPins[currentSensor], echoPins[currentSensor]);
-    if (dist == 0) dist = 0xFFFF;
-
-    sendBinaryFrame(currentSensor + 1, (unsigned int)dist);
-
+    long dist_mm = measureDistance(trigPins[currentSensor], echoPins[currentSensor]);
+    if (dist_mm == 0) dist_mm = 0xFFFF;
+    sendBinaryFrame(currentSensor + 1, (unsigned int)dist_mm);
     currentSensor++;
     if (currentSensor >= 5) currentSensor = 0;
   }
