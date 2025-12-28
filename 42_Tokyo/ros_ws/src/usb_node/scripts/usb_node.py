@@ -6,9 +6,9 @@ from rclpy.node import Node
 import serial
 from sensor_msgs.msg import Range
 from geometry_msgs.msg import Twist
+from std_msgs.msg import Int32MultiArray
 
 class USBNode(Node):
-    # --- 車両制御プロトコル ---
     STX = 0x02
     ETX = 0x03
     CMD_STEER = 0x01
@@ -19,6 +19,25 @@ class USBNode(Node):
 
         # USB シリアル
         self.ser = serial.Serial('/dev/ttyUSB0', 115200, timeout=0.01)
+
+        # --- PWM limits (initial values from parameters) ---
+        self.declare_parameter('steer_min_us', 1500)
+        self.declare_parameter('steer_max_us', 1980)
+        self.declare_parameter('throttle_min_us', 1100)
+        self.declare_parameter('throttle_max_us', 1900)
+
+        self.steer_min = self.get_parameter('steer_min_us').value
+        self.steer_max = self.get_parameter('steer_max_us').value
+        self.throttle_min = self.get_parameter('throttle_min_us').value
+        self.throttle_max = self.get_parameter('throttle_max_us').value
+
+        # --- マニュアル PWM 設定用サブスク ---
+        self.sub_manual = self.create_subscription(
+            Int32MultiArray,
+            '/manual_pwm',
+            self.manual_pwm_callback,
+            10
+        )
 
         # ソナー用マッピング
         self.channel_map = {
@@ -35,7 +54,7 @@ class USBNode(Node):
             for name in self.channel_map.values()
         }
 
-        # --- /cmd_vel を subscribe ---
+        # /cmd_vel
         self.sub_cmdvel = self.create_subscription(
             Twist,
             '/cmd_vel',
@@ -43,41 +62,64 @@ class USBNode(Node):
             10
         )
 
-        # USB 受信バッファ
         self.buffer = bytearray()
-
-        # ソナー受信タイマー
         self.timer = self.create_timer(0.01, self.read_serial)
 
-        self.get_logger().info("USBNode initialized (/cmd_vel + sonar).")
+        self.get_logger().info("USBNode initialized (/cmd_vel + sonar + manual_pwm).")
 
     # ---------------------------------------------------------
-    # /cmd_vel → USB 車両制御コマンド送信
+    # マニュアル PWM 設定
     # ---------------------------------------------------------
-    def cmd_vel_callback(self, msg: Twist):
-        # ステアリング（-1.0〜1.0）
-        steer = max(min(msg.angular.z, 1.0), -1.0)
-        steer_val = int(steer * 100)
-        self.send_frame(self.CMD_STEER, steer_val)
+    def manual_pwm_callback(self, msg: Int32MultiArray):
+        if len(msg.data) != 2:
+            self.get_logger().warn("Invalid /manual_pwm message length")
+            return
 
-        # スロットル（-1.0〜1.0）
-        throttle = max(min(msg.linear.x, 1.0), -1.0)
-        throttle_val = int(throttle * 100)
-        self.send_frame(self.CMD_THROTTLE, throttle_val)
+        steer_pwm, throttle_pwm = msg.data
+
+        # Arduino にそのまま送信
+        self.send_frame(self.CMD_STEER, steer_pwm)
+        self.send_frame(self.CMD_THROTTLE, throttle_pwm)
 
         self.get_logger().info(
-            f"cmd_vel → steer={steer:.2f}, throttle={throttle:.2f}"
+            f"Manual PWM → steer={steer_pwm}, throttle={throttle_pwm}"
         )
 
-    def send_frame(self, cmd: int, value: int):
-        value = max(-100, min(100, value))
-        value_byte = value & 0xFF
-        checksum = self.STX ^ cmd ^ value_byte
+    # ---------------------------------------------------------
+    # /cmd_vel → PWM μs
+    # ---------------------------------------------------------
+    def cmd_vel_callback(self, msg: Twist):
+        steer = max(min(msg.angular.z, 1.0), -1.0)
+        throttle = max(min(msg.linear.x, 1.0), -1.0)
+
+        steer_pwm = int(
+            (self.steer_max + self.steer_min) / 2 +
+            steer * (self.steer_max - self.steer_min) / 2
+        )
+
+        throttle_pwm = int(
+            (self.throttle_max + self.throttle_min) / 2 +
+            throttle * (self.throttle_max - self.throttle_min) / 2
+        )
+
+        self.send_frame(self.CMD_STEER, steer_pwm)
+        self.send_frame(self.CMD_THROTTLE, throttle_pwm)
+
+    # ---------------------------------------------------------
+    # PWM μs を 16bit で送信
+    # ---------------------------------------------------------
+    def send_frame(self, cmd: int, pwm: int):
+        pwm = max(1000, min(2000, pwm))
+
+        high = (pwm >> 8) & 0xFF
+        low  = pwm & 0xFF
+        checksum = self.STX ^ cmd ^ high ^ low
 
         frame = bytes([
             self.STX,
             cmd,
-            value_byte,
+            high,
+            low,
             checksum,
             self.ETX
         ])
@@ -85,7 +127,7 @@ class USBNode(Node):
         self.ser.write(frame)
 
     # ---------------------------------------------------------
-    # ソナー受信処理（6バイトフレーム）
+    # ソナー受信処理
     # ---------------------------------------------------------
     def read_serial(self):
         data = self.ser.read(self.ser.in_waiting or 1)
@@ -107,7 +149,6 @@ class USBNode(Node):
             if stx != 0x02 or etx != 0x03:
                 continue
 
-            # --- XOR チェックサムに統一 ---
             calc_sum = stx ^ channel ^ high ^ low
             if checksum != calc_sum:
                 continue
@@ -128,7 +169,6 @@ class USBNode(Node):
         msg.min_range = 0.02
         msg.max_range = 4.0
 
-        # --- 距離単位を m に統一 ---
         if distance_mm == 0xFFFF:
             msg.range = float('inf')
         else:
@@ -136,8 +176,6 @@ class USBNode(Node):
 
         self.pub_map[name].publish(msg)
 
-# ---------------------------------------------------------
-# main
 # ---------------------------------------------------------
 def main(args=None):
     rclpy.init(args=args)
