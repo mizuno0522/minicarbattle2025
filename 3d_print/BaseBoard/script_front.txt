@@ -6,7 +6,7 @@ $fn = 60;
 
 // 基本サイズ
 plate_w = 110;
-plate_l = 110;
+plate_l = 140;
 thickness = 3.0;     // 基本の厚み
 overlap_l = 10.0;    // 重なり部分の長さ（10mm）
 half_thick = 1.5;    // 重なり部分の厚み（1.5mm）
