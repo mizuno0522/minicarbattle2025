@@ -24,5 +24,19 @@ def generate_launch_description():
                 {'throttle_min_us': 1100},
                 {'throttle_max_us': 1900},
             ],
-        )
+        ),
+        # IMUノード（MPU6050）
+        Node(
+            package='imu_node',
+            executable='mpu6050.py',
+            name='mpu6050',
+            output='screen'
+        ),
+        # IMU姿勢推定ノード（Madgwickフィルタ）
+        Node(
+            package='imu_node',
+            executable='imu_node.py',
+            name='imu_node',
+            output='screen'
+        ),
     ])
