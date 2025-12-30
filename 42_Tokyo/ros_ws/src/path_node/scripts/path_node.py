@@ -3,121 +3,107 @@
 
 import rclpy
 from rclpy.node import Node
-from sensor_msgs.msg import Range
+
 from geometry_msgs.msg import Twist
-from std_msgs.msg import Bool
-import time
+from sensor_msgs.msg import Range
+from wall_state_pkg.msg import WallFollowMode
+
 
 class PathNode(Node):
+    """
+    高レベルの壁追従モード切替と速度指令を行うノード。
+    - /wall_follow_mode を publish（RIGHT / LEFT）
+    - /cmd_vel_raw を publish（v のみ）
+    - 前方障害物を見て速度調整
+    """
+
     def __init__(self):
         super().__init__('path_node')
 
         # パラメータ
-        self.Cshort = 0.05   # 前壁との最小距離 (m)
-        self.short = 0.70    # 左右判定基準 (m)
-        self.forward_s = 0.25 # 前進速度 (直進時)
-        self.forward_c = 0.25 # 前進速度 (旋回時ベース)
-        self.reverse = -0.2   # 後退速度 (m/s)
-        self.left = 0.8       # 左旋回角速度 (rad/s)
-        self.right = -0.8     # 右旋回角速度 (rad/s)
+        self.declare_parameter('v_nominal', 0.5)      # 通常速度
+        self.declare_parameter('v_slow', 0.2)         # 障害物接近時
+        self.declare_parameter('stop_dist', 0.25)     # 完全停止距離
+        self.declare_parameter('slow_dist', 0.50)     # 減速開始距離
 
-        # センサー値保持
-        self.distances = {
-            "front_center": float('inf'),
-            "front_left": float('inf'),
-            "front_right": float('inf'),
-            "side_left": float('inf'),
-            "side_right": float('inf')
-        }
+        self.v_nominal = self.get_parameter('v_nominal').value
+        self.v_slow = self.get_parameter('v_slow').value
+        self.stop_dist = self.get_parameter('stop_dist').value
+        self.slow_dist = self.get_parameter('slow_dist').value
 
-        # 制御開始フラグ
-        self.run_flag = False
+        # 現在の壁追従モード
+        self.mode = WallFollowMode.RIGHT
 
-        # Subscriber登録
-        for name in self.distances.keys():
-            self.create_subscription(Range, f'/sonar/{name}',
-                                     lambda msg, n=name: self.range_callback(msg, n),
-                                     10)
+        # 前方距離
+        self.front_dist = float('inf')
 
-        # /run メッセージ購読
-        self.create_subscription(Bool, '/run', self.run_callback, 10)
+        # Subscriber
+        self.create_subscription(Range, '/sonar/front_center', self.front_cb, 10)
 
-        # Publisher登録
-        self.cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
+        # Publisher
+        self.pub_mode = self.create_publisher(WallFollowMode, '/wall_follow_mode', 10)
+        self.pub_cmd = self.create_publisher(Twist, '/cmd_vel_raw', 10)
 
-        # タイマーで制御ループ
-        self.start_time = time.time()
-        self.timer = self.create_timer(0.1, self.control_loop)
+        # Timer
+        self.timer = self.create_timer(0.05, self.update)
 
-    def range_callback(self, msg, name):
-        self.distances[name] = msg.range
+        self.get_logger().info("PathNode started.")
 
-    def run_callback(self, msg: Bool):
-        self.run_flag = msg.data
-        if not self.run_flag:
-            # 停止指令時は即座に停止を出力
-            twist = Twist()
-            self.cmd_pub.publish(twist)
-            self.get_logger().info("Run=False → 停止中")
+    # =========================================================
+    # 前方距離コールバック
+    # =========================================================
+    def front_cb(self, msg: Range):
+        self.front_dist = msg.range
 
-    def control_loop(self):
-        if not self.run_flag:
-            return  # 停止中は制御しない
+    # =========================================================
+    # 壁切替ロジック（例：単純な条件）
+    # =========================================================
+    def decide_wall_mode(self):
+        """
+        ここは自由に拡張できる。
+        例:
+        - コースの特定位置で右→左に切り替える
+        - 前方障害物が右寄りなら左壁に切り替える
+        - マップ情報を使って切り替える
+        """
+        # 今はデフォルトで右壁追従
+        return WallFollowMode.RIGHT
 
-        FR = self.distances["front_center"]
-        LH = self.distances["front_left"]
-        RH = self.distances["front_right"]
+    # =========================================================
+    # メイン更新
+    # =========================================================
+    def update(self):
+        # 壁モード決定
+        new_mode = self.decide_wall_mode()
+        if new_mode != self.mode:
+            self.mode = new_mode
+            msg = WallFollowMode()
+            msg.mode = self.mode
+            self.pub_mode.publish(msg)
+            self.get_logger().info(f"Wall follow mode changed: {self.mode}")
 
-        twist = Twist()
-        angular = 0.0
-        linear = 0.0
-        comment = ""
+        # 速度決定
+        v = self.compute_speed()
 
-        if FR >= self.Cshort:
-            if LH <= self.short and RH >= self.short:
-                linear = self.forward_c
-                angular = self.right
-                comment = "右旋回"
-            elif LH > self.short and RH < self.short:
-                linear = self.forward_c
-                angular = self.left
-                comment = "左旋回"
-            elif LH < self.short and RH < self.short:
-                if (LH - RH) > 0.10:
-                    linear = self.forward_c
-                    angular = self.left
-                    comment = "左旋回"
-                elif (RH - LH) > 0.10:
-                    linear = self.forward_c
-                    angular = self.right
-                    comment = "右旋回"
-                else:
-                    linear = self.forward_s
-                    angular = 0.0
-                    comment = "直進中"
-            else:
-                linear = self.forward_s
-                angular = 0.0
-                comment = "直進中"
-        elif time.time() - self.start_time < 1.0:
-            # 起動直後は少し待つ
-            return
+        # publish
+        cmd = Twist()
+        cmd.linear.x = v
+        cmd.angular.z = 0.0  # MPC が決めるのでここでは触らない
+        self.pub_cmd.publish(cmd)
+
+    # =========================================================
+    # 速度決定ロジック
+    # =========================================================
+    def compute_speed(self):
+        d = self.front_dist
+
+        if d < self.stop_dist:
+            return 0.0
+        elif d < self.slow_dist:
+            return self.v_slow
         else:
-            linear = self.reverse
-            angular = 0.0
-            comment = "後退"
+            return self.v_nominal
 
-        # 🔹ステアリング角度に応じて速度を落とす処理
-        # 角速度が大きいほど速度を減衰させる
-        max_ang = max(abs(self.left), abs(self.right))
-        scale = 1.0 - (abs(angular) / max_ang) * 0.5  # 最大旋回時は速度50%に低下
-        linear *= scale
-
-        twist.linear.x = linear
-        twist.angular.z = angular
-
-        self.cmd_pub.publish(twist)
-        self.get_logger().info(f"cmd_vel: v={twist.linear.x:.2f}, w={twist.angular.z:.2f} ({comment}, scale={scale:.2f})")
 
 def main(args=None):
     rclpy.init(args=args)
@@ -129,6 +115,7 @@ def main(args=None):
     finally:
         node.destroy_node()
         rclpy.shutdown()
+
 
 if __name__ == '__main__':
     main()
