@@ -5,21 +5,22 @@ import rclpy
 from rclpy.node import Node
 from nav_msgs.msg import OccupancyGrid, MapMetaData
 from PIL import Image
+from ament_index_python.packages import get_package_share_directory
 import numpy as np
 import time
+import os
 
 class SimpleMapServer(Node):
     def __init__(self):
         super().__init__('map_server')
 
         # パラメータ
-        self.declare_parameter('image_path', '/home/mizuno/course_map.png')
         self.declare_parameter('resolution', 0.01)
-
-        image_path = self.get_parameter('image_path').value
         resolution = self.get_parameter('resolution').value
 
         # 画像読み込み
+        pkg_share = get_package_share_directory('map_srv')
+        image_path = os.path.join(pkg_share, "map", "course_map.png")
         img = Image.open(image_path).convert('L')  # グレースケール
         img = np.array(img)
 
