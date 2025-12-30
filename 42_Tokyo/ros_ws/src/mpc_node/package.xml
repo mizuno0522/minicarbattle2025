@@ -17,7 +17,7 @@
   <exec_depend>sensor_msgs</exec_depend>
 
   <!-- WallState.msg を使うので依存パッケージを追加 -->
-  <exec_depend>wall_state_pkg</exec_depend>
+  <exec_depend>wall_state</exec_depend>
 
   <!-- Python package -->
   <exec_depend>python3-numpy</exec_depend>
