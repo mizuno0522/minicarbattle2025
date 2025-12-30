@@ -5,88 +5,105 @@ import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist, Point, Quaternion
 from nav_msgs.msg import Odometry
-from visualization_msgs.msg import Marker
+from visualization_msgs.msg import Marker, MarkerArray
 import math
-import tf_transformations
+import transforms3d
 
 class VehicleNode(Node):
     def __init__(self):
         super().__init__('vehicle_node')
-        self.subscription = self.create_subscription(
-            Twist,
-            'cmd_vel',
-            self.cmd_callback,
-            10)
         self.odom_pub = self.create_publisher(Odometry, 'odom', 10)
-        self.marker_pub = self.create_publisher(Marker, 'vehicle_marker', 10)
-        self.timer = self.create_timer(0.05, self.update)  # 20Hz更新
+        self.marker_pub = self.create_publisher(MarkerArray, 'vehicle_marker_array', 10)
+        self.subscription = self.create_subscription(Twist, 'cmd_vel', self.cmd_callback, 10)
+        
+        self.dt = 0.05
+        self.timer = self.create_timer(self.dt, self.update)
 
         # 車両状態
-        self.x = 2.0   # コース中央付近
-        self.y = 1.0
-        self.yaw = 1.57  # 90度向き
-        self.v = 0.0
-        self.steer_angle = 0.0
+        self.x, self.y, self.yaw = -2.5, 2.0, 0.0
+        self.v, self.yaw_rate = 0.0, 0.0
 
-        # 車両パラメータ
-        self.wheelbase = 0.26  # 260mm
-        self.length = 0.45
-        self.width = 0.18
-        self.height = 0.12
+        # ラジコンの寸法
+        self.L = 0.45  # 長さ
+        self.W = 0.25  # 幅
+        self.H = 0.10  # 高さ
+        self.R = 0.06  # タイヤ半径
 
     def cmd_callback(self, msg: Twist):
         self.v = msg.linear.x
-        self.steer_angle = msg.angular.z
+        self.yaw_rate = msg.angular.z
 
     def update(self):
-        dt = 0.05
-        if abs(self.steer_angle) > 1e-3:
-            turning_radius = self.wheelbase / math.tan(self.steer_angle)
-            angular_velocity = self.v / turning_radius
-        else:
-            angular_velocity = 0.0
+        # 位置更新
+        self.x += self.v * math.cos(self.yaw) * self.dt
+        self.y += self.v * math.sin(self.yaw) * self.dt
+        self.yaw += self.yaw_rate * self.dt
 
-        self.x += self.v * math.cos(self.yaw) * dt
-        self.y += self.v * math.sin(self.yaw) * dt
-        self.yaw += angular_velocity * dt
+        # クォータニオン (w,x,y,z) -> (x,y,z,w)
+        q = transforms3d.euler.euler2quat(0.0, 0.0, self.yaw)
+        ros_q = Quaternion(x=q[1], y=q[2], z=q[3], w=q[0])
 
-        # Odometry
+        # Odom Publish
+        now = self.get_clock().now().to_msg()
         odom = Odometry()
-        odom.header.frame_id = "map"
-        odom.child_frame_id = "base_link"
-        odom.header.stamp = self.get_clock().now().to_msg()
-
-        odom.pose.pose.position = Point(x=self.x, y=self.y, z=0.0)
-        q = tf_transformations.quaternion_from_euler(0, 0, self.yaw)
-        odom.pose.pose.orientation = Quaternion(x=q[0], y=q[1], z=q[2], w=q[3])
-        odom.twist.twist.linear.x = self.v
-        odom.twist.twist.angular.z = angular_velocity
+        odom.header.stamp, odom.header.frame_id = now, "map"
+        odom.pose.pose.position = Point(x=float(self.x), y=float(self.y), z=self.R)
+        odom.pose.pose.orientation = ros_q
         self.odom_pub.publish(odom)
 
-        # Marker (TT-02風の車体)
-        marker = Marker()
-        marker.header.frame_id = "map"
-        marker.header.stamp = self.get_clock().now().to_msg()
-        marker.ns = "vehicle"
-        marker.id = 0
-        marker.type = Marker.CUBE
-        marker.action = Marker.ADD
-        marker.pose = odom.pose.pose
-        marker.scale.x = self.length
-        marker.scale.y = self.width
-        marker.scale.z = self.height
-        marker.color.r = 0.2
-        marker.color.g = 0.6
-        marker.color.b = 1.0
-        marker.color.a = 1.0
-        self.marker_pub.publish(marker)
+        # MarkerArrayの作成
+        ma = MarkerArray()
+        
+        # 1. 車体 (CUBE)
+        body = self.create_piece(0, Marker.CUBE, [self.L, self.W, self.H], [0,0,0], [0,0,0,1], [0.1, 0.5, 0.8, 1.0])
+        body.header.stamp, body.pose = now, odom.pose.pose
+        ma.markers.append(body)
 
-def main(args=None):
-    rclpy.init(args=args)
+        # 2. タイヤ4つ (CYLINDER)
+        # タイヤの向き（Y軸を軸にするため90度回転）
+        t_q = transforms3d.euler.euler2quat(1.57, 0, 0) 
+        tire_rot = [t_q[1], t_q[2], t_q[3], t_q[0]]
+
+        offsets = [
+            (self.L*0.3,  self.W*0.6), (self.L*0.3, -self.W*0.6),
+            (-self.L*0.3, self.W*0.6), (-self.L*0.3, -self.W*0.6)
+        ]
+
+        for i, (ox, oy) in enumerate(offsets):
+            # 車体座標系から見たタイヤの位置を計算
+            s, c = math.sin(self.yaw), math.cos(self.yaw)
+            tx = self.x + (ox * c - oy * s)
+            ty = self.y + (ox * s + oy * c)
+            
+            tire = self.create_piece(i+1, Marker.CYLINDER, [self.R*2, self.R*2, 0.05], [tx, ty, self.R], ros_q, [0.1, 0.1, 0.1, 1.0])
+            # タイヤを横に向けるための追加回転
+            q_orig = [tire.pose.orientation.w, tire.pose.orientation.x, tire.pose.orientation.y, tire.pose.orientation.z]
+            q_new = transforms3d.quaternions.qmult(q_orig, t_q)
+            tire.pose.orientation = Quaternion(x=q_new[1], y=q_new[2], z=q_new[3], w=q_new[0])
+            tire.header.stamp = now
+            ma.markers.append(tire)
+
+        self.marker_pub.publish(ma)
+
+    def create_piece(self, id, type, scale, pos, orient, color):
+        m = Marker()
+        m.header.frame_id = "map"
+        m.ns, m.id, m.type, m.action = "rc_car", id, type, Marker.ADD
+        m.scale.x, m.scale.y, m.scale.z = float(scale[0]), float(scale[1]), float(scale[2])
+        m.pose.position = Point(x=float(pos[0]), y=float(pos[1]), z=float(pos[2]))
+        if isinstance(orient, list):
+            m.pose.orientation = Quaternion(x=orient[0], y=orient[1], z=orient[2], w=orient[3])
+        else:
+            m.pose.orientation = orient
+        m.color.r, m.color.g, m.color.b, m.color.a = color[0], color[1], color[2], color[3]
+        return m
+
+def main():
+    rclpy.init()
     node = VehicleNode()
-    rclpy.spin(node)
-    node.destroy_node()
-    rclpy.shutdown()
+    try: rclpy.spin(node)
+    except: pass
+    finally: rclpy.shutdown()
 
 if __name__ == '__main__':
     main()
