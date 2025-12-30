@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.8)
-project(fuse_node)
+project(wall_state)
 
 # メッセージ生成
 find_package(rosidl_default_generators REQUIRED)
@@ -23,7 +23,7 @@ ament_python_install_package(${PROJECT_NAME})
 # ノードスクリプトのインストール
 install(
   PROGRAMS
-    scripts/fuse_node.py
+    scripts/wall_state.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

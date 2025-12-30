@@ -1,10 +1,10 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>your_package</name>
+  <name>wall_state</name>
   <version>0.0.1</version>
   <description>Wall following MPC system with SensorFusionNode</description>
 
-  <maintainer email="hiroshi@gmail.com">Hiroshi Mizuno</maintainer>
+  <maintainer email="mizuno0522@gmail.com">Hiroshi Mizuno</maintainer>
   <license>MIT</license>
 
   <!-- 必須 -->
