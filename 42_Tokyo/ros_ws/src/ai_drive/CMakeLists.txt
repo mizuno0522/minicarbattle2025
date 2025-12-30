@@ -21,5 +21,11 @@ install(
   DESTINATION share/${PROJECT_NAME}
 )
 
+# モデルファイルのインストール
+install(
+  DIRECTORY model
+  DESTINATION share/${PROJECT_NAME}
+)
+
 ament_package()
 
