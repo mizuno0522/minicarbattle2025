@@ -19,4 +19,11 @@ install(
   DESTINATION share/${PROJECT_NAME}
 )
 
+# mapファイルのインストール
+install(
+  DIRECTORY map
+  DESTINATION share/${PROJECT_NAME}
+)
+
+
 ament_package()
