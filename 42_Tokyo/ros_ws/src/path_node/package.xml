@@ -2,21 +2,22 @@
 <package format="3">
   <name>path_node</name>
   <version>0.1.0</version>
-  <description>Path Planner node subscribing sonarnode outputs and publishing cmd_vel</description>
+  <description>High-level path decision node for wall-following robot</description>
   <maintainer email="mizuno0522@gmail.com">Hiroshi Mizuno</maintainer>
   <license>MIT</license>
-
-  <!-- ビルドツール -->
+  
+  <!-- Build tool -->
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <!-- 実行時依存関係 -->
+  <!-- Runtime dependencies -->
   <exec_depend>rclpy</exec_depend>
-  <exec_depend>std_msgs</exec_depend>
-  <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+
+  <!-- 壁追従モードメッセージを使う -->
+  <exec_depend>wall_state</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
   </export>
-
 </package>
