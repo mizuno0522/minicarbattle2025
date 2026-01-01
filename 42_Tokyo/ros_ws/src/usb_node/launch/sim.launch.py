@@ -19,7 +19,7 @@ def generate_launch_description():
         # Vehicle simulator
         # -------------------------
         Node(
-            package='vehicle_sim',
+            package='usb_node',
             executable='vehicle_sim.py',
             name='vehicle_sim',
             output='screen'
