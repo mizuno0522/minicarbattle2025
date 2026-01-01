@@ -11,6 +11,8 @@ find_package(geometry_msgs REQUIRED)
 install(
   PROGRAMS
     scripts/usb_node.py
+    scripts/sonar_sim.py
+    scripts/vehicle_sim.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
