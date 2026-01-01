@@ -10,6 +10,7 @@ find_package(nav_msgs REQUIRED)
 install(
   PROGRAMS
     scripts/map_srv.py
+    scripts/track_visualizer.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
