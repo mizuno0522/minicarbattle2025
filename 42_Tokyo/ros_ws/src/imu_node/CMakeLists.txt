@@ -14,6 +14,7 @@ install(PROGRAMS
   scripts/mpu6050.py
   scripts/imu_node.py
   scripts/madgwick.py
+  scripts/imu_sim.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
