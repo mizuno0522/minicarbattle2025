@@ -21,5 +21,4 @@ def generate_launch_description():
                 {"bias_walk": 0.0003},
             ]
         ),
-
     ])
