@@ -17,14 +17,23 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/WallFollowMode.msg"
 )
 
-# Python モジュールのインストール
-ament_python_install_package(${PROJECT_NAME})
-
-# ノードスクリプトのインストール
+# Pythonノードのインストール
 install(
   PROGRAMS
-    scripts/wall_state.py
+    scripts/wall_state_node.py
   DESTINATION lib/${PROJECT_NAME}
+)
+
+# launchファイルのインストール
+install(
+  DIRECTORY launch
+  DESTINATION share/${PROJECT_NAME}
+)
+
+# msgファイルのインストール
+install(
+  DIRECTORY msg
+  DESTINATION share/${PROJECT_NAME}
 )
 
 # 依存関係
