@@ -20,7 +20,7 @@ class RLenv(gym.Env):
 
         # --- ROS2 初期化 ---
         rclpy.init(args=None)
-        self.node = Node("gym_reinforcement_learning_env")
+        self.node = Node("gymnasium_reinforcement_learning_env")
 
         # --- Publisher ---
         self.cmd_pub = self.node.create_publisher(Twist, "/cmd_vel", 10)
