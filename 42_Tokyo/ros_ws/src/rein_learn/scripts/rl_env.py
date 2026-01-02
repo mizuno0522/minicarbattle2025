@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-import gymnasium as gym
-from gymnasium import spaces
-import numpy as np
 import rclpy
 from rclpy.node import Node
-
+import gymnasium as gym
+from gymnasium import spaces
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from std_msgs.msg import Float32, Bool
-
+import numpy as np
 import time
 import math
 
@@ -22,7 +20,7 @@ class RLenv(gym.Env):
 
         # --- ROS2 初期化 ---
         rclpy.init(args=None)
-        self.node = Node("gym_minicar_env")
+        self.node = Node("gym_reinforcement_learning_env")
 
         # --- Publisher ---
         self.cmd_pub = self.node.create_publisher(Twist, "/cmd_vel", 10)
