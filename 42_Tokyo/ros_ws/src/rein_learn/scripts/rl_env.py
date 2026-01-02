@@ -14,7 +14,7 @@ from std_msgs.msg import Float32, Bool
 import time
 import math
 
-class MiniCarEnv(gym.Env):
+class RLenv(gym.Env):
     metadata = {"render_modes": []}
 
     def __init__(self):
