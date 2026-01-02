@@ -2,23 +2,21 @@
 # -*- coding: utf-8 -*-
 
 import os
-from datetime import datetime
-
 import gymnasium as gym
+from datetime import datetime
 from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import DummyVecEnv, VecMonitor
 from stable_baselines3.common.callbacks import CheckpointCallback
-
-from minicar_rl.minicar_env import MiniCarEnv
+from rl_env.rl_env import RLenv
 
 
 def make_env():
     """
-    MiniCarEnv を生成するためのラッパ関数。
+    RLenv を生成するためのラッパ関数。
     SB3 の DummyVecEnv は call 可能な関数を受け取るのでこれが必要。
     """
     def _init():
-        env = MiniCarEnv()
+        env = RLenv()
         return env
     return _init
 
@@ -60,7 +58,8 @@ def main():
     # チェックポイント保存コールバック
     # ------------------------------------------------------------
     checkpoint_callback = CheckpointCallback(
-        save_freq=50_000,  # 50k ステップごとに保存
+        save_freq=50,  # 50 ステップごとに保存
+        #save_freq=50_000,  # 50k ステップごとに保存
         save_path=os.path.join(log_dir, "checkpoints"),
         name_prefix="ppo_minicar",
         save_replay_buffer=False,
@@ -70,7 +69,8 @@ def main():
     # ------------------------------------------------------------
     # 学習
     # ------------------------------------------------------------
-    total_timesteps = 500_000  # とりあえず 50 万ステップ
+    total_timesteps = 500  # 500ステップ
+    #total_timesteps = 500_000  # とりあえず 50 万ステップ
     model.learn(
         total_timesteps=total_timesteps,
         callback=checkpoint_callback,
