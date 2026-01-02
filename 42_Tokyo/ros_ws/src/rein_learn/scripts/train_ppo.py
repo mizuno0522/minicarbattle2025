@@ -26,7 +26,7 @@ def main():
     # ログ / モデル保存ディレクトリ
     # ------------------------------------------------------------
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    log_dir = os.path.join("logs_minicar", timestamp)
+    log_dir = os.path.join("logs_", timestamp)
     os.makedirs(log_dir, exist_ok=True)
 
     # ------------------------------------------------------------
@@ -61,7 +61,7 @@ def main():
         save_freq=50,  # 50 ステップごとに保存
         #save_freq=50_000,  # 50k ステップごとに保存
         save_path=os.path.join(log_dir, "checkpoints"),
-        name_prefix="ppo_minicar",
+        name_prefix="_ppo",
         save_replay_buffer=False,
         save_vecnormalize=False,
     )
@@ -80,7 +80,7 @@ def main():
     # ------------------------------------------------------------
     # 最終モデル保存
     # ------------------------------------------------------------
-    final_model_path = os.path.join(log_dir, "ppo_minicar_final")
+    final_model_path = os.path.join(log_dir, "_ppo")
     model.save(final_model_path)
     print(f"Saved final model to: {final_model_path}")
 
