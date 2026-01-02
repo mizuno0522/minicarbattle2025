@@ -14,12 +14,18 @@ install(
     scripts/rl_emv.py
     scripts/train_ppo.py
     scripts/eval_ppo.py
+    scripts/ctrl_node.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
 # launchファイルのインストール
 install(
   DIRECTORY launch
+  DESTINATION share/${PROJECT_NAME}
+)
+# modelファイルのインストール
+install(
+  DIRECTORY model
   DESTINATION share/${PROJECT_NAME}
 )
 
