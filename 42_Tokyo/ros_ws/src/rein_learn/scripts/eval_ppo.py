@@ -3,23 +3,53 @@
 
 import os
 import time
-from datetime import datetime
 from stable_baselines3 import PPO
 from rl_env.rl_env import RLenv
 
+
+def find_latest_checkpoint(base_dir="logs_"):
+    """
+    logs_/ の中から最新の timestamp フォルダを選び、
+    その中の checkpoints/ から最新の checkpoint を返す。
+    checkpoint が無ければ ppo_minicar_final.zip を返す。
+    """
+
+    if not os.path.exists(base_dir):
+        raise FileNotFoundError(f"Log directory not found: {base_dir}")
+
+    # timestamp フォルダを取得
+    subdirs = [d for d in os.listdir(base_dir)
+               if os.path.isdir(os.path.join(base_dir, d))]
+    if not subdirs:
+        raise FileNotFoundError("No log directories found in logs_/")
+
+    # 最新フォルダを選択（名前順で OK）
+    latest_dir = sorted(subdirs)[-1]
+    latest_path = os.path.join(base_dir, latest_dir)
+
+    # checkpoint ディレクトリ
+    ckpt_dir = os.path.join(latest_path, "checkpoints")
+
+    # checkpoint が存在する場合は最新を選ぶ
+    if os.path.exists(ckpt_dir):
+        ckpt_files = [f for f in os.listdir(ckpt_dir) if f.endswith(".zip")]
+        if ckpt_files:
+            latest_ckpt = sorted(ckpt_files)[-1]
+            return os.path.join(ckpt_dir, latest_ckpt)
+
+    # fallback: 最終モデル
+    final_model = os.path.join(latest_path, "_ppo.zip")
+    if os.path.exists(final_model):
+        return final_model
+
+    raise FileNotFoundError("No checkpoint or final model found.")
+
+
 def main():
     # ------------------------------------------------------------
-    # モデルのパス
+    # 最新 checkpoint を自動選択
     # ------------------------------------------------------------
-    # 現在の日時を "YYYYMMDD_HHMMSS" 形式で取得
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    # ログディレクトリ
-    log_dir = os.path.join("logs_minicar", timestamp)
-    # モデルパス
-    model_path = os.path.join(log_dir, "_ppo.zip")
-
-    if not os.path.exists(model_path):
-        raise FileNotFoundError(f"Model not found: {model_path}")
+    model_path = find_latest_checkpoint()
 
     print(f"Loading model from: {model_path}")
     model = PPO.load(model_path)
@@ -43,9 +73,6 @@ def main():
             # 環境に行動を送る
             obs, reward, done, truncated, info = env.step(action)
 
-            # 必要ならログ出力
-            # print(f"reward={reward:.3f}, action={action}")
-
             if done or truncated:
                 print("Episode ended. Resetting...")
                 obs, _ = env.reset()
@@ -58,6 +85,7 @@ def main():
 
     finally:
         env.close()
+
 
 if __name__ == "__main__":
     main()
