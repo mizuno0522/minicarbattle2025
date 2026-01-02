@@ -13,7 +13,8 @@ const uint8_t ETX = 0x03;
 enum State {
   WAIT_STX,
   READ_CMD,
-  READ_VAL,
+  READ_HIGH,
+  READ_LOW,
   READ_CHECKSUM,
   WAIT_ETX
 };
@@ -44,8 +45,8 @@ unsigned long invalid_cmd_count = 0;
 // ================================
 // TRIG: 2,4,6,8,10
 // ECHO: 3,5,7,9,11
-const int trigPins[5] = {2, 4, 6, 8, 10};
-const int echoPins[5] = {3, 5, 7, 9, 11};
+const int trigPins[5] = {3, 5, 7, 9, 11};
+const int echoPins[5] = {2, 4, 6, 8, 10};
 unsigned long lastUltrasonicTime = 0;
 const unsigned long ultrasonicInterval = 30;  // 30msごとに1つ測定
 int currentSensor = 0;
@@ -89,24 +90,13 @@ void sendBinaryFrame(byte channel, unsigned int distance_mm) {
 // ===== APPLY COMMAND =====
 // =========================
 
-void applyCommand(uint8_t cmd, int8_t value) {
-  value = constrain(value, -100, 100);
-  if (cmd == 0x01) {  // Steering
-    int pwm;
-    if (value >= 0) {
-      pwm = map(value, 0, 100, STEER_CENTER_US, STEER_RIGHT_US);
-    } else {
-      pwm = map(value, -100, 0, STEER_LEFT_US, STEER_CENTER_US);
-    }
+void applyCommand(uint8_t cmd, uint16_t pwm) {
+  // 安全のため範囲制限
+  pwm = constrain(pwm, 1000, 2000);
+  if (cmd == 0x01) {
     steering.writeMicroseconds(pwm);
   }
-  else if (cmd == 0x02) {  // Throttle
-    int pwm;
-    if (value >= 0) {
-      pwm = map(value, 0, 100, THROTTLE_NEUTRAL_US, THROTTLE_FWD_US);
-    } else {
-      pwm = map(value, -100, 0, THROTTLE_REV_US, THROTTLE_NEUTRAL_US);
-    }
+  else if (cmd == 0x02) {
     esc.writeMicroseconds(pwm);
   }
 }
@@ -139,6 +129,7 @@ void loop() {
   // ============================
   while (Serial.available()) {
     uint8_t b = Serial.read();
+    uint8_t highByte, lowByte;
     switch (state) {
       case WAIT_STX:
         if (b == STX) {
@@ -149,10 +140,14 @@ void loop() {
         break;
       case READ_CMD:
         cmd = b;
-        state = READ_VAL;
+        state = READ_HIGH;
         break;
-      case READ_VAL:
-        ctrl_value = (int8_t)b;
+      case READ_HIGH:
+        highByte = b;
+        state = READ_LOW;
+        break;
+      case READ_LOW:
+        lowByte = b;
         state = READ_CHECKSUM;
         break;
       case READ_CHECKSUM:
@@ -161,12 +156,11 @@ void loop() {
         break;
       case WAIT_ETX:
         if (b == ETX) {
-          // XOR チェックサムに統一
-          uint8_t checksum_calc = STX ^ cmd ^ (uint8_t)ctrl_value;
-
+          uint16_t pwm = ((uint16_t)highByte << 8) | lowByte;
+          uint8_t checksum_calc = STX ^ cmd ^ highByte ^ lowByte;
           if (checksum_calc == checksum_recv) {
             if (cmd == 0x01 || cmd == 0x02) {
-              applyCommand(cmd, ctrl_value);
+              applyCommand(cmd, pwm);
             } else {
               invalid_cmd_count++;
             }
@@ -189,7 +183,16 @@ void loop() {
     lastUltrasonicTime = now;
     long dist_mm = measureDistance(trigPins[currentSensor], echoPins[currentSensor]);
     if (dist_mm == 0) dist_mm = 0xFFFF;
+#if 1
     sendBinaryFrame(currentSensor + 1, (unsigned int)dist_mm);
+#else
+    // === デバッグ表示 ===
+    Serial.print("Sensor ");
+    Serial.print(currentSensor);
+    Serial.print(" : ");
+    Serial.print(dist_mm);
+    Serial.println(" mm");
+#endif
     currentSensor++;
     if (currentSensor >= 5) currentSensor = 0;
   }
