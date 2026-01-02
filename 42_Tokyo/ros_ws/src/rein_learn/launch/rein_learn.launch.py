@@ -8,7 +8,7 @@ def generate_launch_description():
         # Controller Node for Reinforcement Learning
         Node(
             package='rein_learn',
-            executable='rein_learin.py',
+            executable='ctrl_node.py',
             name='rein_learn',
             output='screen'
         ),
