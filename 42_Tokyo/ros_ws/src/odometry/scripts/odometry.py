@@ -38,6 +38,7 @@ class OdometryNode(Node):
         # 通信設定
         self.create_subscription(Twist, '/cmd_vel', self.cmd_vel_cb, 10)
         self.create_subscription(Quaternion, '/imu/orientation', self.imu_cb, 10)
+        self.create_subscription(Bool, '/reset', self.reset_cb, 10)
 
         self.pub_odom = self.create_publisher(Odometry, '/odom', 10)
         self.pub_dist = self.create_publisher(Float64, '/distance', 10)
@@ -60,6 +61,17 @@ class OdometryNode(Node):
         quat = [msg.w, msg.x, msg.y, msg.z]
         _, _, yaw = transforms3d.euler.quat2euler(quat)
         self.yaw_raw = yaw
+
+    def reset_cb(self, msg: Bool):
+        # 状態変数
+        self.x, self.y, self.yaw = -2.5, 2.2, 0.0
+        self.yaw_raw = 0.0
+        self.distance = 0.0
+        # 入力（cmd_vel）
+        self.v_cmd, self.w_cmd = 0.0, 0.0
+        # 推定速度（一次遅れ）
+        self.v, self.w = 0.0, 0.0
+        self.last_time = self.get_clock().now()
 
     # ---------------------------------------------------------
     # メイン更新ループ
