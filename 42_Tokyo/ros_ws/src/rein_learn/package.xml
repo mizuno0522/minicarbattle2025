@@ -17,4 +17,9 @@
   <exec_depend>std_msgs</exec_depend>
 
   <!-- Gym / SB3 は pip 管理なので package.xml には書かない -->
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+  
 </package>
