@@ -7,7 +7,7 @@ from datetime import datetime
 from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import DummyVecEnv, VecMonitor
 from stable_baselines3.common.callbacks import CheckpointCallback
-from rl_env.rl_env import RLenv
+from rl_env import RLenv
 
 
 def make_env():
