@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.5)
-project(rein_lean)
+project(rein_learn)
 
 # 必要なパッケージ
 find_package(ament_cmake REQUIRED)
@@ -11,7 +11,7 @@ find_package(std_msgs REQUIRED)
 # Pythonノードのインストール
 install(
   PROGRAMS
-    scripts/rl_emv.py
+    scripts/rl_env.py
     scripts/train_ppo.py
     scripts/eval_ppo.py
     scripts/ctrl_node.py
