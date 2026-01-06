@@ -98,7 +98,7 @@ class USBNode(Node):
         )
 
         throttle_pwm = int(
-            (self.throttle_max + self.throttle_min) / 2 +
+            (self.throttle_max + self.throttle_min) / 2 -
             throttle * (self.throttle_max - self.throttle_min) / 2
         )
 
