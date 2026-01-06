@@ -13,6 +13,7 @@ find_package(sensor_msgs REQUIRED)
 install(
   PROGRAMS
     scripts/odometry.py
+    scripts/odom_sim.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
