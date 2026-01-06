@@ -59,7 +59,7 @@ def generate_launch_description():
         # -------------------------
         Node(
             package='odometry',
-            executable='odometry.py',
+            executable='odom_sim.py',
             name='odometry',
             output='screen',
             parameters=[
