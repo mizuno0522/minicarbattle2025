@@ -12,6 +12,9 @@ find_package(geometry_msgs REQUIRED)
 # 実行可能スクリプトのインストール
 install(PROGRAMS
   scripts/mpu6050.py
+  scripts/mpu9250.py
+  scripts/calibration.py
+  scripts/make_param.py
   scripts/imu_node.py
   scripts/madgwick.py
   scripts/imu_sim.py
