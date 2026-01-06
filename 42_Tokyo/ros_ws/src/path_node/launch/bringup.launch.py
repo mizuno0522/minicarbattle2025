@@ -47,7 +47,7 @@ def generate_launch_description():
             parameters=[
                 {'yaw_filter_alpha': 0.2},
                 {'vel_time_constant': 0.15},
-                {'sensor_delay': 0.02},
+                {'yaw_rate_time_constant': 0.1},
             ]
         ),
 
