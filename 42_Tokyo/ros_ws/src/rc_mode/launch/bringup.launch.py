@@ -62,4 +62,14 @@ def generate_launch_description():
                 {'yaw_rate_time_constant': 0.1},
             ]
         ),
+
+        # -------------------------
+        # ToF node
+        # -------------------------
+        Node(
+            package='tof_node',
+            executable='tof_node.py',
+            name='tof_node',
+            output='screen'
+        ),
     ])
