@@ -5,7 +5,7 @@ import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist, TransformStamped, Quaternion
 from nav_msgs.msg import Odometry
-from std_msgs.msg import Float64
+from std_msgs.msg import Float64, Bool
 from tf2_ros import TransformBroadcaster
 import math
 import transforms3d
@@ -63,6 +63,7 @@ class OdometryNode(Node):
         self.yaw_raw = yaw
 
     def reset_cb(self, msg: Bool):
+        self.get_logger().info("OdometryNode: Reset message received!!")
         # 状態変数
         self.x, self.y, self.yaw = -2.5, 2.2, 0.0
         self.yaw_raw = 0.0
@@ -72,6 +73,61 @@ class OdometryNode(Node):
         # 推定速度（一次遅れ）
         self.v, self.w = 0.0, 0.0
         self.last_time = self.get_clock().now()
+        # 時刻
+        stamp = current_time.to_msg()
+        future_stamp = (current_time + rclpy.duration.Duration(seconds=0.1)).to_msg()
+        # 姿勢
+        q = transforms3d.euler.euler2quat(0, 0, self.yaw)
+
+        # 位置
+        odom.pose.pose.position.x = self.x
+        odom.pose.pose.position.y = self.y
+        odom.pose.pose.position.z = 0.0
+        odom.pose.pose.orientation.w = q[0]
+        odom.pose.pose.orientation.x = q[1]
+        odom.pose.pose.orientation.y = q[2]
+        odom.pose.pose.orientation.z = q[3]
+        odom.twist.twist.linear.x = self.v
+        odom.twist.twist.linear.y = 0.0
+        odom.twist.twist.linear.z = 0.0
+        odom.twist.twist.angular.x = 0.0
+        odom.twist.twist.angular.y = 0.0
+        odom.twist.twist.angular.z = self.w
+        self.pub_odom.publish(odom)
+
+        # ---------------------------------------------------------
+        # TF: map -> odom
+        # ---------------------------------------------------------
+        t_map_odom = TransformStamped()
+        t_map_odom.header.stamp = future_stamp
+        t_map_odom.header.frame_id = "map"
+        t_map_odom.child_frame_id = "odom"
+        t_map_odom.transform.translation.x = 0.0
+        t_map_odom.transform.translation.y = 0.0
+        t_map_odom.transform.translation.z = 0.0
+        t_map_odom.transform.rotation.w = 1.0
+        self.tf_broadcaster.sendTransform(t_map_odom)
+
+        # ---------------------------------------------------------
+        # TF: odom -> base_link
+        # ---------------------------------------------------------
+        t_odom_base = TransformStamped()
+        t_odom_base.header.stamp = future_stamp
+        t_odom_base.header.frame_id = "odom"
+        t_odom_base.child_frame_id = "base_link"
+        t_odom_base.transform.translation.x = self.x
+        t_odom_base.transform.translation.y = self.y
+        t_odom_base.transform.translation.z = 0.0
+        t_odom_base.transform.rotation.w = q[0]
+        t_odom_base.transform.rotation.x = q[1]
+        t_odom_base.transform.rotation.y = q[2]
+        t_odom_base.transform.rotation.z = q[3]
+        self.tf_broadcaster.sendTransform(t_odom_base)
+
+        # 走行距離
+        dmsg = Float64()
+        dmsg.data = self.distance
+        self.pub_dist.publish(dmsg)
 
     # ---------------------------------------------------------
     # メイン更新ループ
@@ -136,7 +192,7 @@ class OdometryNode(Node):
         # TF: map -> odom
         # ---------------------------------------------------------
         t_map_odom = TransformStamped()
-        t_map_odom.header.stamp = future_stamp
+        t_map_odom.header.stamp = stamp
         t_map_odom.header.frame_id = "map"
         t_map_odom.child_frame_id = "odom"
         t_map_odom.transform.translation.x = 0.0
@@ -149,7 +205,7 @@ class OdometryNode(Node):
         # TF: odom -> base_link
         # ---------------------------------------------------------
         t_odom_base = TransformStamped()
-        t_odom_base.header.stamp = future_stamp
+        t_odom_base.header.stamp = stamp
         t_odom_base.header.frame_id = "odom"
         t_odom_base.child_frame_id = "base_link"
         t_odom_base.transform.translation.x = self.x
@@ -176,7 +232,8 @@ def main(args=None):
         pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+
+    def reset_cb(self, msg: Bool):        rclpy.shutdown()
 
 
 if __name__ == '__main__':

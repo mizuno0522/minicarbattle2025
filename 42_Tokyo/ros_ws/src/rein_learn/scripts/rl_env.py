@@ -119,9 +119,9 @@ class RLenv(gym.Env):
     # ============================================================
     # 観測生成
     # ============================================================
-    def _sanitize_distance(self, d_raw, max_dist=2000.0):
+    def _sanitize_distance(self, d_raw, max_dist=2.0):
         if d_raw is None or np.isinf(d_raw):
-            return max_dist
+            return 0
         return float(np.clip(d_raw, 0.0, max_dist))
 
     def _wait_for_observation(self):
@@ -166,17 +166,17 @@ class RLenv(gym.Env):
         reward = 0.0
 
         # --- パラメータ（mm） ---
-        target    = 250.0   # 左外壁からの理想距離
-        too_close = 120.0   # 危険
-        too_far   = 600.0   # 外周から離れすぎ
+        target    = 0.25   # 左外壁からの理想距離
+        too_close = 0.12   # 危険
+        too_far   = 0.60   # 外周から離れすぎ
 
         # --- 1. 左外壁との距離をターゲットに近づける ---
-        err = (sl - target) / 300.0
+        err = (sl - target) / 0.3
         reward -= abs(err)
 
         # --- 2. 左外壁に近すぎる ---
         if sl < too_close:
-            reward -= 2.0
+            reward -= 2
 
         # --- 3. 左外壁から離れすぎる（内側に寄りすぎ） ---
         if sl > too_far:
@@ -184,11 +184,11 @@ class RLenv(gym.Env):
 
         # --- 4. 前方の安全性 ---
         d_front = min(fc, fl, fr)
-        if d_front < 150.0:
+        if d_front < 0.15:
             reward -= 2.0
 
         # --- 5. 内側（右側）に寄りすぎない ---
-        if sr < 150.0:
+        if sr < 0.15:
             reward -= 1.0
 
         # --- 6. steering の滑らかさ ---
@@ -207,7 +207,8 @@ class RLenv(gym.Env):
         fc, fl, fr, sl, sr = obs[:5]
 
         # 衝突
-        if min(fc, fl, fr, sl, sr) < 50.0:  # 5cm
+        if min(fc, fl, fr, sl, sr) <= 0.05:
+            print(f"[DONE] collision: {fc:.3f}, {fl:.3f}, {fr:.3f}, {sl:.3f}, {sr:.3f}")
             return True
 
         return False
@@ -220,7 +221,8 @@ class RLenv(gym.Env):
         msg.data = True
         self.reset_pub.publish(msg)
 
-        time.sleep(0.1)
+        rclpy.spin_once(self.node, timeout_sec=0.1) 
+        # time.sleep(0.1)
 
         self.latest_odom = None
         for k in self.latest_sonar.keys():

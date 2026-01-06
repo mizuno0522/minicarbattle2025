@@ -62,4 +62,22 @@ def generate_launch_description():
                 {'sensor_delay': 0.02},
             ]
         ),
+
+        # -------------------------
+        # Sonar simulator（TF lookup: map→base_link）
+        # -------------------------
+        Node(
+            package='usb_node',
+            executable='sonar_sim.py',
+            name='sonar_sim',
+            output='screen',
+            parameters=[
+                {'noise_base': 0.01},
+                {'noise_k': 0.02},
+                {'delay_mean': 0.05},
+                {'delay_jitter': 0.02},
+                {'alpha': 0.5},
+            ]
+        ),
+
     ])

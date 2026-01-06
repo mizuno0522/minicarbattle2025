@@ -26,7 +26,7 @@ def main():
     # ログ / モデル保存ディレクトリ
     # ------------------------------------------------------------
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    log_dir = os.path.join("logs_", timestamp)
+    log_dir = os.path.join("logs_rl", timestamp)
     os.makedirs(log_dir, exist_ok=True)
 
     # ------------------------------------------------------------
