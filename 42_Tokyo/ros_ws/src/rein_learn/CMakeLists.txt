@@ -13,6 +13,10 @@ install(
     scripts/train_ppo.py
     scripts/eval_ppo.py
     scripts/rein_learn.py
+    scripts/pd_controller.py
+    scripts/collect_pd_data.py
+    scripts/bc_train.py
+    scripts/train_ppo_from_bc.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
