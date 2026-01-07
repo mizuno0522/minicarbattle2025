@@ -7,7 +7,8 @@ import gymnasium as gym
 from gymnasium import spaces
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
-from std_msgs.msg import Float32, Bool
+from sensor_msgs.msg import Range
+from std_msgs.msg import Bool
 import numpy as np
 import time
 import math
@@ -31,7 +32,7 @@ class RLenv(gym.Env):
             Odometry, "/odom", self.odom_callback, 10
         )
 
-        # 超音波 5 本
+        # 超音波 5 本（Range 型）
         self.sonar_topics = {
             "front_center": "/sonar/front_center",
             "front_left": "/sonar/front_left",
@@ -43,9 +44,9 @@ class RLenv(gym.Env):
 
         for key, topic in self.sonar_topics.items():
             self.node.create_subscription(
-                Float32,
+                Range,
                 topic,
-                lambda msg, k=key: self.sonar_callback(msg, k),
+                lambda msg, k=key: self.sonar_callback(msg.range, k),
                 10
             )
 
@@ -76,8 +77,8 @@ class RLenv(gym.Env):
     def odom_callback(self, msg):
         self.latest_odom = msg
 
-    def sonar_callback(self, msg, key):
-        self.latest_sonar[key] = msg.data
+    def sonar_callback(self, value, key):
+        self.latest_sonar[key] = value
 
     # ============================================================
     # Gym API: reset()
@@ -100,8 +101,8 @@ class RLenv(gym.Env):
 
         # --- 行動を ROS2 に送信 ---
         twist = Twist()
-        twist.linear.x = float(action[0])      # throttle
-        twist.angular.z = float(action[1])     # steering
+        twist.linear.x = float(action[0])
+        twist.angular.z = float(action[1])
         self.cmd_pub.publish(twist)
 
         # --- 観測 ---
@@ -121,7 +122,7 @@ class RLenv(gym.Env):
     # ============================================================
     def _sanitize_distance(self, d_raw, max_dist=2.0):
         if d_raw is None or np.isinf(d_raw):
-            return 0
+            return max_dist
         return float(np.clip(d_raw, 0.0, max_dist))
 
     def _wait_for_observation(self):
@@ -140,7 +141,7 @@ class RLenv(gym.Env):
                 print("Warning: observation timeout")
                 break
 
-        # --- 超音波（mm） ---
+        # --- 超音波（m） ---
         fc = self._sanitize_distance(self.latest_sonar["front_center"])
         fl = self._sanitize_distance(self.latest_sonar["front_left"])
         fr = self._sanitize_distance(self.latest_sonar["front_right"])
@@ -165,12 +166,12 @@ class RLenv(gym.Env):
 
         reward = 0.0
 
-        # --- パラメータ（mm） ---
-        target    = 0.25   # 左外壁からの理想距離
-        too_close = 0.12   # 危険
-        too_far   = 0.60   # 外周から離れすぎ
+        # --- パラメータ（m） ---
+        target    = 0.25
+        too_close = 0.12
+        too_far   = 0.60
 
-        # --- 1. 左外壁との距離をターゲットに近づける ---
+        # --- 1. 左外壁との距離 ---
         err = (sl - target) / 0.3
         reward -= abs(err)
 
@@ -178,7 +179,7 @@ class RLenv(gym.Env):
         if sl < too_close:
             reward -= 2
 
-        # --- 3. 左外壁から離れすぎる（内側に寄りすぎ） ---
+        # --- 3. 離れすぎ ---
         if sl > too_far:
             reward -= 0.5
 
@@ -187,7 +188,7 @@ class RLenv(gym.Env):
         if d_front < 0.15:
             reward -= 2.0
 
-        # --- 5. 内側（右側）に寄りすぎない ---
+        # --- 5. 内側に寄りすぎ ---
         if sr < 0.15:
             reward -= 1.0
 
@@ -206,7 +207,7 @@ class RLenv(gym.Env):
     def _check_done(self, obs):
         fc, fl, fr, sl, sr = obs[:5]
 
-        # 衝突
+        # どれか1つでも 5cm 以下なら終了
         if min(fc, fl, fr, sl, sr) <= 0.05:
             print(f"[DONE] collision: {fc:.3f}, {fl:.3f}, {fr:.3f}, {sl:.3f}, {sr:.3f}")
             return True
@@ -214,15 +215,15 @@ class RLenv(gym.Env):
         return False
 
     # ============================================================
-    # シミュレーションリセット（/reset publish）
+    # シミュレーションリセット
     # ============================================================
     def _reset_simulation(self):
         msg = Bool()
         msg.data = True
         self.reset_pub.publish(msg)
 
-        rclpy.spin_once(self.node, timeout_sec=0.1) 
-        # time.sleep(0.1)
+        # reset 直後はセンサーがまだ来ないので少し待つ
+        time.sleep(0.1)
 
         self.latest_odom = None
         for k in self.latest_sonar.keys():
@@ -242,3 +243,4 @@ class RLenv(gym.Env):
     def close(self):
         self.node.destroy_node()
         rclpy.shutdown()
+
