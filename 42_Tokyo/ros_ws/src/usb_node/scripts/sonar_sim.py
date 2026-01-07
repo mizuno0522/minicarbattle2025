@@ -60,7 +60,7 @@ class MultiSonarNode(Node):
         # -----------------------------
         # 1. センサー計算タイマー (5Hz)
         self.create_timer(0.2, self.update_sonar)
-        # 2. 遅延キュー監視タイマー (50Hz) - これがないと配信されません
+        # 2. 遅延キュー監視タイマー (50Hz)
         self.create_timer(0.02, self.update_delay_queue)
 
         self.map: OccupancyGrid | None = None
@@ -74,7 +74,6 @@ class MultiSonarNode(Node):
 
         # map -> base_link の変換を取得
         try:
-            # Time(nanoseconds=0) を使うことで最新の変換を即座に取得
             tf = self.tf_buffer.lookup_transform(
                 'map', 'base_link', rclpy.time.Time(nanoseconds=0)
             )
@@ -104,6 +103,7 @@ class MultiSonarNode(Node):
 
         for name, angle in sensor_angles.items():
             dist = self.raycast(px, py, angle)
+            # raycast は 0.0〜2.0[m] を返す想定
             if math.isnan(dist) or math.isinf(dist):
                 dist = 2.0
 
@@ -112,9 +112,12 @@ class MultiSonarNode(Node):
             self.enqueue_delayed_publish(name, filtered)
 
     def apply_noise(self, dist: float) -> float:
+        """距離に応じたノイズを加えるが、0.0〜2.0[m] の範囲は保つ"""
         sigma = self.noise_base + self.noise_k * dist
         noisy = dist + random.gauss(0.0, sigma)
-        return max(0.05, min(2.0, noisy))
+        # ★ ここを修正：0.05 ではなく 0.0 を下限にする
+        noisy = max(0.0, min(2.0, noisy))
+        return noisy
 
     def apply_filter(self, name: str, value: float) -> float:
         prev = self.filtered_values[name]
@@ -131,7 +134,8 @@ class MultiSonarNode(Node):
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.radiation_type = Range.ULTRASOUND
         msg.field_of_view = math.radians(30.0)
-        msg.min_range = 0.05
+        # ★ ここも修正：0.0 を許容する（コース外＝0m を表現するため）
+        msg.min_range = 0.0
         msg.max_range = 2.0
         msg.range = dist
 
@@ -140,7 +144,6 @@ class MultiSonarNode(Node):
         self.delay_queue.append((publish_time_ns, self.pub_map[name], msg))
 
     def update_delay_queue(self):
-        """タイマーによって呼び出され、予定時刻を過ぎたメッセージを配信する"""
         now_ns = self.get_clock().now().nanoseconds
         while self.delay_queue:
             pub_time, pub, msg = self.delay_queue[0]
@@ -173,12 +176,15 @@ class MultiSonarNode(Node):
             gx = int((tx - ox) / res)
             gy = int((ty - oy) / res)
 
+            # ★ ここを修正：「マップ外に出たら 0.0m（=コース外）」にする
             if gx < 0 or gy < 0 or gx >= width or gy >= height:
-                return r
-            
+                return 0.0
+
             idx = gy * width + gx
-            if data[idx] >= 65: # 壁判定
+            if data[idx] >= 65:  # 壁判定
                 return r
+
+        # マップ内に障害物が無ければ最大レンジ
         return max_range
 
 def main(args=None):
