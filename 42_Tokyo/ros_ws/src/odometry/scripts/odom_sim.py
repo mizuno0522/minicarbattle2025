@@ -14,6 +14,10 @@ from tf2_ros import TransformBroadcaster
 import transforms3d
 
 
+def normalize_angle(angle: float) -> float:
+    return math.atan2(math.sin(angle), math.cos(angle))
+
+
 class OdometryNode(Node):
     def __init__(self):
         super().__init__('odometry')
@@ -21,11 +25,13 @@ class OdometryNode(Node):
         # パラメータ
         self.declare_parameter('yaw_filter_alpha', 0.2)
         self.declare_parameter('vel_time_constant', 0.15)
-        self.declare_parameter('tf_future_offset', 0.1)  # TF をどれだけ未来に飛ばすか（秒）
+        self.declare_parameter('tf_future_offset', 0.1)
+        self.declare_parameter('wheelbase', 0.60)  # シミュレータ車両の L [m]
 
         self.alpha = self.get_parameter('yaw_filter_alpha').value
         self.tau = self.get_parameter('vel_time_constant').value
         self.tf_future_offset = self.get_parameter('tf_future_offset').value
+        self.L = self.get_parameter('wheelbase').value
 
         # 状態変数（位置・姿勢・距離）
         self.x = -2.5
@@ -34,13 +40,13 @@ class OdometryNode(Node):
         self.yaw_raw = 0.0
         self.distance = 0.0
 
-        # 入力（cmd_vel）
-        self.v_cmd = 0.0
-        self.w_cmd = 0.0
+        # 入力
+        self.v_cmd = 0.0        # /cmd_vel.linear.x
+        self.delta_cmd = 0.0    # /cmd_vel.angular.z (舵角)
 
-        # 推定速度（一次遅れ）
-        self.v = 0.0
-        self.w = 0.0
+        # 推定速度
+        self.v = 0.0            # 前進速度
+        self.w = 0.0            # 見かけのヨー角速度（ログ用）
 
         # 時刻
         self.last_time = self.get_clock().now()
@@ -55,11 +61,11 @@ class OdometryNode(Node):
 
         self.tf_broadcaster = TransformBroadcaster(self)
 
-        # 50Hz 更新
+        # 50Hz
         self.timer = self.create_timer(0.02, self.update)
 
         self.get_logger().info(
-            "OdometryNode: Final version started with future-dated TF for stability."
+            "OdometryNode: Ackermann + IMU yaw, TF future-dated."
         )
 
     # ---------------------------------------------------------
@@ -67,63 +73,48 @@ class OdometryNode(Node):
     # ---------------------------------------------------------
     def cmd_vel_cb(self, msg: Twist):
         self.v_cmd = msg.linear.x
-        self.w_cmd = msg.angular.z
+        self.delta_cmd = msg.angular.z  # 舵角
 
     def imu_cb(self, msg: Quaternion):
-        # transforms3d は (w, x, y, z) で与える
+        # transforms3d は (w, x, y, z)
         quat = [msg.w, msg.x, msg.y, msg.z]
         _, _, yaw = transforms3d.euler.quat2euler(quat)
-        self.yaw_raw = yaw
+        self.yaw_raw = normalize_angle(yaw)
 
     def reset_cb(self, msg: Bool):
         self.get_logger().info("OdometryNode: Reset message received!!")
 
-        # 状態変数リセット
         self.x = -2.5
         self.y = 2.2
         self.yaw = 0.0
         self.yaw_raw = 0.0
         self.distance = 0.0
 
-        # 入力・推定速度リセット
         self.v_cmd = 0.0
-        self.w_cmd = 0.0
+        self.delta_cmd = 0.0
         self.v = 0.0
         self.w = 0.0
 
-        # 時刻を現在にリセット
         now = self.get_clock().now()
         self.last_time = now
-
-        # リセット後の状態を即座に publish
         self.publish_odometry_and_tf(now)
 
     # ---------------------------------------------------------
-    # 共通: Odometry + TF + distance 出力
+    # Odometry + TF + distance 出力
     # ---------------------------------------------------------
     def publish_odometry_and_tf(self, current_time):
-        """
-        現在の self.x, self.y, self.yaw, self.v, self.w, self.distance を
-        用いて Odometry, TF, distance を publish する。
-        """
-        # センサ時刻（Odometry 用）
         stamp = current_time.to_msg()
-        # TF は future-dated
         future_time = current_time + Duration(seconds=self.tf_future_offset)
         future_stamp = future_time.to_msg()
 
-        # 姿勢（クォータニオン）
         q = transforms3d.euler.euler2quat(0, 0, self.yaw)
 
-        # -----------------------------------------------------
-        # Odometry メッセージ
-        # -----------------------------------------------------
+        # Odometry
         odom = Odometry()
         odom.header.stamp = stamp
         odom.header.frame_id = 'odom'
         odom.child_frame_id = 'base_link'
 
-        # 位置
         odom.pose.pose.position.x = self.x
         odom.pose.pose.position.y = self.y
         odom.pose.pose.position.z = 0.0
@@ -132,20 +123,12 @@ class OdometryNode(Node):
         odom.pose.pose.orientation.y = q[2]
         odom.pose.pose.orientation.z = q[3]
 
-        # 速度
         odom.twist.twist.linear.x = self.v
-        odom.twist.twist.linear.y = 0.0
-        odom.twist.twist.linear.z = 0.0
-        odom.twist.twist.angular.x = 0.0
-        odom.twist.twist.angular.y = 0.0
         odom.twist.twist.angular.z = self.w
 
         self.pub_odom.publish(odom)
 
-        # -----------------------------------------------------
         # TF: map -> odom
-        # 今回は map と odom のずれはゼロ（固定）
-        # -----------------------------------------------------
         t_map_odom = TransformStamped()
         t_map_odom.header.stamp = future_stamp
         t_map_odom.header.frame_id = "map"
@@ -159,9 +142,7 @@ class OdometryNode(Node):
         t_map_odom.transform.rotation.z = 0.0
         self.tf_broadcaster.sendTransform(t_map_odom)
 
-        # -----------------------------------------------------
         # TF: odom -> base_link
-        # -----------------------------------------------------
         t_odom_base = TransformStamped()
         t_odom_base.header.stamp = future_stamp
         t_odom_base.header.frame_id = "odom"
@@ -175,9 +156,7 @@ class OdometryNode(Node):
         t_odom_base.transform.rotation.z = q[3]
         self.tf_broadcaster.sendTransform(t_odom_base)
 
-        # -----------------------------------------------------
         # 走行距離
-        # -----------------------------------------------------
         dmsg = Float64()
         dmsg.data = self.distance
         self.pub_dist.publish(dmsg)
@@ -186,23 +165,25 @@ class OdometryNode(Node):
     # メイン更新ループ
     # ---------------------------------------------------------
     def update(self):
-        # dt 計算
         current_time = self.get_clock().now()
         dt = (current_time - self.last_time).nanoseconds * 1e-9
-
-        # 時刻更新
         self.last_time = current_time
 
-        # dt が異常なときはスキップ
         if dt <= 0.0:
             return
 
-        # 方位フィルタ
+        # yaw フィルタ + 正規化
         self.yaw = self.alpha * self.yaw_raw + (1.0 - self.alpha) * self.yaw
+        self.yaw = normalize_angle(self.yaw)
 
-        # 一次遅れで速度推定
+        # v を一次遅れで追従
         self.v += (self.v_cmd - self.v) * dt / self.tau
-        self.w += (self.w_cmd - self.w) * dt / self.tau
+
+        # 見かけのヨー角速度（理論的なもの）
+        if abs(self.L) > 1e-6:
+            self.w = (self.v / self.L) * math.tan(self.delta_cmd)
+        else:
+            self.w = 0.0
 
         # 位置更新
         ds = self.v * dt
@@ -210,7 +191,6 @@ class OdometryNode(Node):
         self.x += ds * math.cos(self.yaw)
         self.y += ds * math.sin(self.yaw)
 
-        # 共通 publish
         self.publish_odometry_and_tf(current_time)
 
 
@@ -228,4 +208,3 @@ def main(args=None):
 
 if __name__ == '__main__':
     main()
-
