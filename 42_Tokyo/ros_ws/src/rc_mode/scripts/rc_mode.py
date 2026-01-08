@@ -5,7 +5,7 @@ import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
 import pygame
-import time
+
 
 class JoystickCmdVelNode(Node):
     def __init__(self):
@@ -26,46 +26,38 @@ class JoystickCmdVelNode(Node):
             self.get_logger().error("Joystick not found")
             raise SystemExit
 
-        # 20Hz タイマー
+        # パラメータ（シミュレータ用のスケール）
+        self.MAX_SPEED = 1.0    # [m/s]
+        self.MAX_STEER = 0.5    # [rad] 約 28.6°
+        self.DEADZONE = 0.1     # スティック無効範囲（割合）
+
+        # 20Hz
         self.timer = self.create_timer(0.05, self.update)
 
-        self.x_flag = False
-        self.y_flag = False
+    def apply_deadzone(self, val: float, dz: float) -> float:
+        if abs(val) < dz:
+            return 0.0
+        return val
 
     def update(self):
         pygame.event.pump()
 
         msg = Twist()
 
-        # --- 左スティック Y軸 → 前後速度（linear.x） ---
-        y_axis = self.joystick.get_axis(1)
-        speed = -y_axis  # -1.0〜1.0
+        # 左スティック Y軸 → 前後速度（linear.x）
+        y_axis = self.joystick.get_axis(1)      # 多くのコントローラで 1 が左Y
+        speed = -y_axis * self.MAX_SPEED       # 前: +, 後: -
 
-        if abs(speed) < 0.1:
-            msg.linear.x = 0.0
-            if not self.x_flag:
-                self.get_logger().info("Motor Speed: 0.00")
-                self.x_flag = True
-        else:
-            msg.linear.x = float(speed)
-            self.get_logger().info(f"Motor Speed: {speed:.2f}")
-            self.x_flag = False
+        speed = self.apply_deadzone(speed, self.DEADZONE * self.MAX_SPEED)
+        msg.linear.x = float(speed)
 
-        # --- 右スティック X軸 → ステアリング（angular.z） ---
-        x_axis = self.joystick.get_axis(2)
-        steering = x_axis  # -1.0〜1.0
+        # 右スティック X軸 → 舵角（angular.z）
+        x_axis = self.joystick.get_axis(2)      # 多くのコントローラで 2 が右X
+        steering = -x_axis * self.MAX_STEER     # 左: +, 右: -
 
-        if abs(steering) < 0.1:
-            msg.angular.z = 0.0
-            if not self.y_flag:
-                self.get_logger().info("Steering: 0.00")
-                self.y_flag = True
-        else:
-            msg.angular.z = float(steering)
-            self.get_logger().info(f"Steering: {steering:.2f}")
-            self.y_flag = False
+        steering = self.apply_deadzone(steering, self.DEADZONE * self.MAX_STEER)
+        msg.angular.z = float(steering)
 
-        # --- publish ---
         self.pub.publish(msg)
 
 
