@@ -5,11 +5,11 @@ from launch_ros.actions import Node
 
 def generate_launch_description():
     return LaunchDescription([
-        # IMUノード（MPU6050）
+        # IMUノード（MPU9250）
         Node(
             package='imu_node',
-            executable='mpu6050.py',
-            name='mpu6050',
+            executable='mpu9250.py',
+            name='mpu9250',
             output='screen'
         ),
 
