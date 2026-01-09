@@ -52,7 +52,7 @@ class DataCollector(Node):
 
         # 出力先
         os.makedirs("models", exist_ok=True)
-        self.out_path = "models/pd_dataset.npz"
+        self.out_path = "models/dataset.npz"
 
     def sonar_cb(self, msg: Range, name: str):
         self.sonar[name] = msg.range
