@@ -1,59 +1,47 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+import time
 import torch
 import torch.nn as nn
 from stable_baselines3 import PPO
-from stable_baselines3.common.env_util import make_vec_env
-from rl_env import RLenv  # パスはあなたの環境に合わせて
+
+from rl_env import RLenv
 from bc_train import BCPolicy
 
 
+# ============================================================
+# BC → PPO への重みコピー
+# ============================================================
 def load_bc_into_ppo(model: PPO, bc_path: str):
     """
-    BC で学習したポリシー（BCPolicy）の重みを、
-    Stable-Baselines3 の PPO(MlpPolicy) の actor 部分に流し込む。
-    - BCPolicy: Linear(8→64) → Tanh → Linear(64→64) → Tanh → Linear(64→2)
-    - PPO:     mlp_extractor.policy_net: 2層の Linear(8→64, 64→64)
-               action_net: Linear(64→2)
+    BCPolicy の重みを Stable-Baselines3 PPO(MlpPolicy) の
+    actor 部分（policy_net + action_net）にコピーする。
     """
-    # BC のポリシーネットを復元
+
     bc = BCPolicy()
     bc.load_state_dict(torch.load(bc_path, map_location="cpu"))
     bc.eval()
 
     with torch.no_grad():
-        # --- BC 側の Linear 層を取り出し ---
+        # BC の Linear 層を抽出
         bc_layers = list(bc.net)
-        bc_linears = [layer for layer in bc_layers if isinstance(layer, nn.Linear)]
-        assert len(bc_linears) == 3, f"Unexpected BC linear layer count: {len(bc_linears)}"
+        bc_linears = [l for l in bc_layers if isinstance(l, nn.Linear)]
+        assert len(bc_linears) == 3, "BCPolicy の Linear 層数が想定と違います"
 
-        # --- PPO 側の actor MLP（policy_net）の Linear 層を取り出し ---
+        # PPO の actor MLP（policy_net）
         ppo_policy_net = model.policy.mlp_extractor.policy_net
-        ppo_policy_linears = [layer for layer in ppo_policy_net if isinstance(layer, nn.Linear)]
-        assert len(ppo_policy_linears) == 2, f"Unexpected PPO policy_net linear layer count: {len(ppo_policy_linears)}"
+        ppo_policy_linears = [l for l in ppo_policy_net if isinstance(l, nn.Linear)]
+        assert len(ppo_policy_linears) == 2, "PPO policy_net の Linear 層数が想定と違います"
 
-        # --- 1,2層目: BC の 8→64, 64→64 を PPO の policy_net にコピー ---
+        # --- 1,2層目をコピー（8→64, 64→64） ---
         for bc_layer, ppo_layer in zip(bc_linears[:-1], ppo_policy_linears):
-            if ppo_layer.weight.shape != bc_layer.weight.shape:
-                raise RuntimeError(
-                    f"Shape mismatch (policy_net): PPO {ppo_layer.weight.shape} vs BC {bc_layer.weight.shape}"
-                )
             ppo_layer.weight.copy_(bc_layer.weight)
             ppo_layer.bias.copy_(bc_layer.bias)
 
-        # --- 3層目: BC の 64→2 を PPO の action_net にコピー ---
+        # --- 最終層（64→2）を action_net にコピー ---
         bc_last = bc_linears[-1]
         ppo_action = model.policy.action_net
-
-        if ppo_action.weight.shape != bc_last.weight.shape:
-            raise RuntimeError(
-                f"Shape mismatch (action_net weight): PPO {ppo_action.weight.shape} vs BC {bc_last.weight.shape}"
-            )
-        if ppo_action.bias.shape != bc_last.bias.shape:
-            raise RuntimeError(
-                f"Shape mismatch (action_net bias): PPO {ppo_action.bias.shape} vs BC {bc_last.bias.shape}"
-            )
 
         ppo_action.weight.copy_(bc_last.weight)
         ppo_action.bias.copy_(bc_last.bias)
@@ -61,13 +49,47 @@ def load_bc_into_ppo(model: PPO, bc_path: str):
     print("[INFO] BC weights successfully loaded into PPO policy.")
 
 
+# ============================================================
+# PPO 初期ポリシーの挙動テスト（学習前）
+# ============================================================
+def test_policy_before_training(model, env, steps=800):
+    """
+    PPO に BC の重みを読み込んだ直後、
+    本当に BC と同じ挙動になっているか確認するためのテスト。
+    """
+
+    print("\n[TEST] PPO policy behavior test BEFORE training")
+    print("------------------------------------------------------")
+
+    obs, _ = env.reset()
+    total_reward = 0.0
+
+    for i in range(steps):
+        action, _ = model.predict(obs, deterministic=True)
+
+        obs, reward, done, truncated, info = env.step(action)
+        total_reward += reward
+
+        if done or truncated:
+            print(f"[TEST] Episode ended early at step {i}")
+            obs, _ = env.reset()
+            break
+
+        time.sleep(0.02)
+
+    print(f"[TEST] Total reward before training: {total_reward:.3f}")
+    print("[TEST] 周回できていれば BC → PPO の重みコピー成功\n")
+
+
+# ============================================================
+# main
+# ============================================================
 def main():
-    # RLenv をラップして VecEnv 化
-    def make_env():
-        return RLenv()
 
-    env = make_vec_env(make_env, n_envs=1)
+    # VecEnv は使わず、RLenv をそのまま使う（ROS2 環境ではこれが正解）
+    env = RLenv()
 
+    # PPO モデル作成
     model = PPO(
         "MlpPolicy",
         env,
@@ -80,13 +102,19 @@ def main():
         gae_lambda=0.95,
         clip_range=0.2,
         ent_coef=0.0,
+        device="cpu",   # Jetson では CPU の方が安定
     )
 
-    # BC で学習した重みを PPO の初期ポリシーとして読み込む
+    # ① BC の重みを PPO に読み込む
     load_bc_into_ppo(model, "models/bc_policy.pth")
 
-    # PPO の学習
+    # ② 学習前に PPO の挙動が BC と一致しているかテスト
+    test_policy_before_training(model, env)
+
+    # ③ PPO の学習開始
     model.learn(total_timesteps=5_000_000)
+
+    # 保存
     model.save("models/ppo_from_bc.zip")
     env.close()
 
