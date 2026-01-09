@@ -173,8 +173,9 @@ class OdometryNode(Node):
             return
 
         # yaw フィルタ + 正規化
-        self.yaw = self.alpha * self.yaw_raw + (1.0 - self.alpha) * self.yaw
-        self.yaw = normalize_angle(self.yaw)
+        #self.yaw = self.alpha * self.yaw_raw + (1.0 - self.alpha) * self.yaw
+        #self.yaw = normalize_angle(self.yaw)
+        self.yaw = self.yaw_raw
 
         # v を一次遅れで追従
         self.v += (self.v_cmd - self.v) * dt / self.tau
