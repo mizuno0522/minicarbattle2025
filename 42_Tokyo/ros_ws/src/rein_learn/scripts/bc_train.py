@@ -33,7 +33,7 @@ def main():
     optim_ = optim.Adam(model.parameters(), lr=1e-3)
     loss_fn = nn.MSELoss()
 
-    for epoch in range(5000):
+    for epoch in range(50):
         total_loss = 0.0
         for batch_obs, batch_act in loader:
             pred = model(batch_obs)
