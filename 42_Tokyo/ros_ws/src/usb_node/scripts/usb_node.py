@@ -47,8 +47,8 @@ class USBNode(Node):
 
         # ソナー
         self.channel_map = {
-            1: "front_left",
-            2: "front_center",
+            1: "front_center",
+            2: "front_left",
             3: "front_right",
             4: "side_left",
             5: "side_right"
