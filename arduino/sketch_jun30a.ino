@@ -1,3 +1,5 @@
+#include <Wire.h>
+#include <VL53L0X.h>
 #include <Servo.h>
 
 // =========================
@@ -37,13 +39,22 @@ unsigned long frame_error_count = 0;
 unsigned long checksum_error_count = 0;
 unsigned long invalid_cmd_count = 0;
 
-// ================================
-// ==== ULTRASONIC SENSOR PART ====
-// ================================
-const int trigPins[5] = {3, 5, 7, 9, 11};
-const int echoPins[5] = {2, 4, 6, 8, 10};
-unsigned long lastUltrasonicTime = 0;
-const unsigned long ultrasonicInterval = 30;
+// ====================================
+// ==== VL53L0X ToF SENSOR (I2C) ======
+// ====================================
+
+// XSHUT を連続ピンに割り当て（D2〜D6）
+const int xshutPins[5] = {2, 3, 4, 5, 6};
+
+// 割り当てる I2C アドレス
+const uint8_t tofAddresses[5] = {0x30, 0x31, 0x32, 0x33, 0x34};
+
+// VL53L0X インスタンス
+VL53L0X tofSensors[5];
+
+// 計測タイミング制御
+unsigned long lastToFTime = 0;
+const unsigned long tofInterval = 20;   // ms
 int currentSensor = 0;
 
 // ================================
@@ -68,19 +79,16 @@ volatile int step_delta = 0;
 // ==== PCINT 割り込み設定 ========
 // ================================
 void setupHallInterrupt() {
-  // A0〜A5 は PCINT8〜PCINT13 → PCIE1 グループ
-  PCICR |= (1 << PCIE1);  // PCINT1 グループを有効化
-  PCMSK1 |= (1 << PCINT8) | (1 << PCINT9) | (1 << PCINT10); // A0,A1,A2
+  PCICR |= (1 << PCIE1);  
+  PCMSK1 |= (1 << PCINT8) | (1 << PCINT9) | (1 << PCINT10); 
 }
 
-// 現在のホール状態を読み取る
 inline void readHallState(uint8_t *buf) {
   buf[0] = digitalRead(hallPins[0]);
   buf[1] = digitalRead(hallPins[1]);
   buf[2] = digitalRead(hallPins[2]);
 }
 
-// シーケンス index を探す
 int findSequenceIndex(const uint8_t *state) {
   for (int i = 0; i < 6; i++) {
     if (CW_SEQUENCE[i][0] == state[0] &&
@@ -92,9 +100,6 @@ int findSequenceIndex(const uint8_t *state) {
   return -1;
 }
 
-// ================================
-// ==== PCINT1 割り込みハンドラ ===
-// ================================
 ISR(PCINT1_vect) {
   uint8_t current_state[3];
   readHallState(current_state);
@@ -104,8 +109,8 @@ ISR(PCINT1_vect) {
 
   if (last_idx >= 0 && curr_idx >= 0) {
     int diff = (curr_idx - last_idx + 6) % 6;
-    if (diff == 1) step_delta++;     // CW
-    else if (diff == 5) step_delta--; // CCW
+    if (diff == 1)      step_delta++;
+    else if (diff == 5) step_delta--;
   }
 
   last_state[0] = current_state[0];
@@ -114,21 +119,44 @@ ISR(PCINT1_vect) {
 }
 
 // ================================
-// ==== 距離測定（mm単位） ====
+// ==== VL53L0X 初期化関数 ========
 // ================================
-long measureDistance(int trigPin, int echoPin) {
-  digitalWrite(trigPin, LOW);
-  delayMicroseconds(2);
-  digitalWrite(trigPin, HIGH);
-  delayMicroseconds(10);
-  digitalWrite(trigPin, LOW);
-  long duration = pulseIn(echoPin, HIGH, 30000);
-  long distance_mm = duration * 1715L / 10000L;
-  return distance_mm;
+void initToFSensors() {
+  Wire.begin();
+
+  // 全センサーを停止
+  for (int i = 0; i < 5; i++) {
+    pinMode(xshutPins[i], OUTPUT);
+    digitalWrite(xshutPins[i], LOW);
+  }
+  delay(10);
+
+  // 1つずつ起動してアドレス変更
+  for (int i = 0; i < 5; i++) {
+    digitalWrite(xshutPins[i], HIGH);
+    delay(10);
+
+    if (!tofSensors[i].init(true)) {
+      continue;
+    }
+
+    tofSensors[i].setTimeout(50);
+    tofSensors[i].setAddress(tofAddresses[i]);
+    tofSensors[i].startContinuous(30);
+  }
 }
 
 // ================================
-// ==== ソナー送信（XOR方式） ====
+// ==== 距離測定（VL53L0X, mm）===
+// ================================
+long measureToF(int sensorIndex) {
+  uint16_t d = tofSensors[sensorIndex].readRangeContinuousMillimeters();
+  if (tofSensors[sensorIndex].timeoutOccurred()) return 0xFFFF;
+  return (long)d;
+}
+
+// ================================
+// ==== バイナリ送信（XOR方式）====
 // ================================
 void sendBinaryFrame(byte channel, unsigned int value) {
   byte highByte = (value >> 8) & 0xFF;
@@ -163,20 +191,12 @@ void setup() {
   steering.writeMicroseconds(STEER_CENTER_US);
   esc.writeMicroseconds(THROTTLE_NEUTRAL_US);
 
-  for (int i = 0; i < 5; i++) {
-    pinMode(trigPins[i], OUTPUT);
-    pinMode(echoPins[i], INPUT);
-    digitalWrite(trigPins[i], LOW);
-  }
-
-  // Hall sensor pins
   for (int i = 0; i < 3; i++) pinMode(hallPins[i], INPUT);
 
-  // 初期状態
   readHallState((uint8_t*)last_state);
-
-  // PCINT 割り込み設定
   setupHallInterrupt();
+
+  initToFSensors();
 }
 
 // =========================
@@ -233,15 +253,25 @@ void loop() {
     }
   }
 
-  // ==================================
-  // === ULTRASONIC SENSOR SENDING ====
-  // ==================================
   unsigned long now = millis();
-  if (now - lastUltrasonicTime >= ultrasonicInterval) {
-    lastUltrasonicTime = now;
-    long dist_mm = measureDistance(trigPins[currentSensor], echoPins[currentSensor]);
-    if (dist_mm == 0) dist_mm = 0xFFFF;
+
+  // ====================================
+  // === ToF SENSOR SENDING (5ch) ======
+  // ====================================
+  if (now - lastToFTime >= tofInterval) {
+    lastToFTime = now;
+
+    long dist_mm = measureToF(currentSensor);
+    if (dist_mm <= 0) dist_mm = 0xFFFF;
+
     sendBinaryFrame(currentSensor + 1, (unsigned int)dist_mm);
+
+    // デバッグ用テキスト出力
+    //Serial.print("ToF[");
+    //Serial.print(currentSensor);
+    //Serial.print("] = ");
+    //Serial.print(dist_mm);
+    //Serial.println(" mm");
 
     currentSensor++;
     if (currentSensor >= 5) currentSensor = 0;
