@@ -4,10 +4,10 @@
 import os
 import time
 from stable_baselines3 import PPO
-from rl_env import RLenv
+from rl_env.rl_env import RLenv
 
 
-def find_latest_checkpoint(base_dir="logs_rl"):
+def find_latest_checkpoint(base_dir="logs_"):
     """
     logs_/ の中から最新の timestamp フォルダを選び、
     その中の checkpoints/ から最新の checkpoint を返す。
@@ -21,7 +21,7 @@ def find_latest_checkpoint(base_dir="logs_rl"):
     subdirs = [d for d in os.listdir(base_dir)
                if os.path.isdir(os.path.join(base_dir, d))]
     if not subdirs:
-        raise FileNotFoundError("No log directories found in logs_rl/")
+        raise FileNotFoundError("No log directories found in logs_/")
 
     # 最新フォルダを選択（名前順で OK）
     latest_dir = sorted(subdirs)[-1]
