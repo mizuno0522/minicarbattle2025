@@ -27,8 +27,8 @@ class JoystickCmdVelNode(Node):
             raise SystemExit
 
         # パラメータ（シミュレータ用のスケール）
-        self.MAX_SPEED = 1.0    # [m/s]
-        self.MAX_STEER = 0.5    # [rad] 約 28.6°
+        self.MAX_SPEED = 0.5    # [m/s]
+        self.MAX_STEER = 1.0    # [rad] 約 28.6°
         self.DEADZONE = 0.1     # スティック無効範囲（割合）
 
         # 20Hz
@@ -53,7 +53,7 @@ class JoystickCmdVelNode(Node):
 
         # 右スティック X軸 → 舵角（angular.z）
         x_axis = self.joystick.get_axis(2)      # 多くのコントローラで 2 が右X
-        steering = -x_axis * self.MAX_STEER     # 左: +, 右: -
+        steering = x_axis * self.MAX_STEER     # 左: +, 右: -
 
         steering = self.apply_deadzone(steering, self.DEADZONE * self.MAX_STEER)
         msg.angular.z = float(steering)
