@@ -9,6 +9,7 @@
 Servo esc;
 Servo steering;
 
+#define DEBUG     0        // 1 : Debug
 const uint8_t STX = 0x02;
 const uint8_t ETX = 0x03;
 
@@ -27,12 +28,8 @@ uint8_t cmd;
 uint8_t checksum_recv;
 
 // ---- PWM LIMITS ----
-const int STEER_LEFT_US   = 1100;
 const int STEER_CENTER_US = 1500;
-const int STEER_RIGHT_US  = 1900;
-const int THROTTLE_REV_US     = 1100;
 const int THROTTLE_NEUTRAL_US = 1500;
-const int THROTTLE_FWD_US     = 1900;
 
 // ---- Error counters ----
 unsigned long frame_error_count = 0;
@@ -54,69 +51,12 @@ VL53L0X tofSensors[5];
 
 // 計測タイミング制御
 unsigned long lastToFTime = 0;
+#if !(DEBUG)
 const unsigned long tofInterval = 20;   // ms
+#else
+const unsigned long tofInterval = 1000; // ms
+#endif
 int currentSensor = 0;
-
-// ================================
-// ==== HALL SENSOR (A0,A1,A2) ====
-// ================================
-const int hallPins[3] = {A0, A1, A2};
-
-// ROS と同じ CW シーケンス
-const uint8_t CW_SEQUENCE[6][3] = {
-  {1,1,0},
-  {1,0,0},
-  {1,0,1},
-  {0,0,1},
-  {0,1,1},
-  {0,1,0}
-};
-
-volatile uint8_t last_state[3];
-volatile int step_delta = 0;
-
-// ================================
-// ==== PCINT 割り込み設定 ========
-// ================================
-void setupHallInterrupt() {
-  PCICR |= (1 << PCIE1);  
-  PCMSK1 |= (1 << PCINT8) | (1 << PCINT9) | (1 << PCINT10); 
-}
-
-inline void readHallState(uint8_t *buf) {
-  buf[0] = digitalRead(hallPins[0]);
-  buf[1] = digitalRead(hallPins[1]);
-  buf[2] = digitalRead(hallPins[2]);
-}
-
-int findSequenceIndex(const uint8_t *state) {
-  for (int i = 0; i < 6; i++) {
-    if (CW_SEQUENCE[i][0] == state[0] &&
-        CW_SEQUENCE[i][1] == state[1] &&
-        CW_SEQUENCE[i][2] == state[2]) {
-      return i;
-    }
-  }
-  return -1;
-}
-
-ISR(PCINT1_vect) {
-  uint8_t current_state[3];
-  readHallState(current_state);
-
-  int last_idx = findSequenceIndex(last_state);
-  int curr_idx = findSequenceIndex(current_state);
-
-  if (last_idx >= 0 && curr_idx >= 0) {
-    int diff = (curr_idx - last_idx + 6) % 6;
-    if (diff == 1)      step_delta++;
-    else if (diff == 5) step_delta--;
-  }
-
-  last_state[0] = current_state[0];
-  last_state[1] = current_state[1];
-  last_state[2] = current_state[2];
-}
 
 // ================================
 // ==== VL53L0X 初期化関数 ========
@@ -159,23 +99,23 @@ long measureToF(int sensorIndex) {
 // ==== バイナリ送信（XOR方式）====
 // ================================
 void sendBinaryFrame(byte channel, unsigned int value) {
+#if !(DEBUG)
   byte highByte = (value >> 8) & 0xFF;
   byte lowByte  = value & 0xFF;
   byte checksum = STX ^ channel ^ highByte ^ lowByte;
-
   Serial.write(STX);
   Serial.write(channel);
   Serial.write(highByte);
   Serial.write(lowByte);
   Serial.write(checksum);
   Serial.write(ETX);
+#endif
 }
 
 // =========================
 // ===== APPLY COMMAND =====
 // =========================
 void applyCommand(uint8_t cmd, uint16_t pwm) {
-  pwm = constrain(pwm, 1000, 2000);
   if (cmd == 0x01) steering.writeMicroseconds(pwm);
   else if (cmd == 0x02) esc.writeMicroseconds(pwm);
 }
@@ -190,11 +130,6 @@ void setup() {
   esc.attach(13);
   steering.writeMicroseconds(STEER_CENTER_US);
   esc.writeMicroseconds(THROTTLE_NEUTRAL_US);
-
-  for (int i = 0; i < 3; i++) pinMode(hallPins[i], INPUT);
-
-  readHallState((uint8_t*)last_state);
-  setupHallInterrupt();
 
   initToFSensors();
 }
@@ -266,33 +201,16 @@ void loop() {
 
     sendBinaryFrame(currentSensor + 1, (unsigned int)dist_mm);
 
-    // デバッグ用テキスト出力
-    //Serial.print("ToF[");
-    //Serial.print(currentSensor);
-    //Serial.print("] = ");
-    //Serial.print(dist_mm);
-    //Serial.println(" mm");
+#if DEBUG // デバッグ用テキスト出力
+    Serial.print("ToF[");
+    Serial.print(currentSensor);
+    Serial.print("] = ");
+    Serial.print(dist_mm);
+    Serial.println(" mm");
+#endif
 
     currentSensor++;
     if (currentSensor >= 5) currentSensor = 0;
   }
 
-  // ============================
-  // === SEND STEP EVERY 50ms ===
-  // ============================
-  static unsigned long lastStepSendTime = 0;
-  if (now - lastStepSendTime >= 50) {
-    lastStepSendTime = now;
-
-    int steps;
-    noInterrupts();
-    steps = step_delta;
-    step_delta = 0;
-    interrupts();
-
-    if (steps != 0) {
-      uint16_t s = (uint16_t)(steps & 0xFFFF);
-      sendBinaryFrame(0x10, s);
-    }
-  }
 }
