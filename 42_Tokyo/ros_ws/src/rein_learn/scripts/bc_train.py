@@ -22,7 +22,7 @@ class BCPolicy(nn.Module):
         return self.net(x)
 
 def main():
-    data = np.load("models/pd_dataset.npz")
+    data = np.load("models/dataset.npz")
     obs = torch.from_numpy(data["obs"]).float()
     act = torch.from_numpy(data["act"]).float()
 

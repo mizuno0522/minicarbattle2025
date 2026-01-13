@@ -25,15 +25,15 @@ def generate_launch_description():
             name='usb_node',
             output='screen',
             parameters=[
-                {'steer_min_us': 1500},
-                {'steer_max_us': 1980},
+                {'steer_min_us': 1200},
+                {'steer_max_us': 1800},
                 {'throttle_min_us': 1100},
                 {'throttle_max_us': 1900},
             ],
         ),
         
         # -------------------------
-        # IMUノード（MPU6050/Madgwickフィルタ）
+        # IMUノード（MPU9250/Madgwickフィルタ）
         # -------------------------
         Node(
             package='imu_node',
@@ -53,7 +53,7 @@ def generate_launch_description():
         # -------------------------
         Node(
             package='odometry',
-            executable='odometry.py',
+            executable='odom_sim.py',
             name='odometry',
             output='screen',
             parameters=[

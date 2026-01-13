@@ -49,7 +49,7 @@ class MultiSonarNode(Node):
         # -----------------------------
         self.create_subscription(OccupancyGrid, 'map', self.map_callback, 10)
         
-        self.channel_names = ["front_left", "front_center", "front_right", "side_left", "side_right"]
+        self.channel_names = ["front_center", "front_left", "front_right", "side_left", "side_right"]
         self.pub_map = {
             name: self.create_publisher(Range, f'/sonar/{name}', 10)
             for name in self.channel_names

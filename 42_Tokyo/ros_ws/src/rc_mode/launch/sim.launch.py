@@ -5,17 +5,6 @@ from launch_ros.actions import Node
 
 def generate_launch_description():
     return LaunchDescription([
-        
-        # -------------------------
-        # Remote Control mode
-        # -------------------------
-        Node(
-            package='rc_mode',
-            executable='rc_mode.py',
-            name='rc_mode',
-            output='screen'
-        ),
-        
         # -------------------------
         # Map server
         # -------------------------
@@ -38,7 +27,7 @@ def generate_launch_description():
                 {'v_max': 1.0},
             ]
         ),
-        
+
         # -------------------------
         # Vehicle simulator
         # -------------------------
@@ -48,17 +37,23 @@ def generate_launch_description():
             name='vehicle_sim',
             output='screen'
         ),
-        
+
         # -------------------------
-        # IMU Simulator
+        # IMU simulator
         # -------------------------
         Node(
             package='imu_node',
             executable='imu_sim.py',
             name='imu_sim',
-            output='screen'
+            output='screen',
+            parameters=[
+                {"delay_sec": 0.07},
+                {"noise_std": 0.004},
+                {"noise_uniform": 0.003},
+                {"bias_walk": 0.0003},
+            ]
         ),
-        
+
         # -------------------------
         # Odometry（TF: odom→base_link）
         # -------------------------
@@ -89,5 +84,15 @@ def generate_launch_description():
                 {'delay_jitter': 0.02},
                 {'alpha': 0.5},
             ]
+        ),
+
+        # -------------------------
+        # Remote Control mode
+        # -------------------------
+        Node(
+            package='rc_mode',
+            executable='rc_mode.py',
+            name='rc_mode',
+            output='screen'
         ),
     ])
