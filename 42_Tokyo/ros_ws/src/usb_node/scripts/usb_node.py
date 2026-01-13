@@ -32,14 +32,7 @@ class USBNode(Node):
         self.throttle_min = self.get_parameter('throttle_min_us').value
         self.throttle_max = self.get_parameter('throttle_max_us').value
 
-        # --- 物理パラメータ（TT-02） ---
-        self.wheel_radius = 0.034  # m
-        self.gear_ratio = 8.27
-        self.steps_per_rev = 6
-
         # --- Publishers ---
-        self.pub_distance = self.create_publisher(Float32, '/wheel_distance', 10)
-
         # ソナー
         self.channel_map = {
             1: "front_center",
@@ -58,25 +51,10 @@ class USBNode(Node):
             Twist, '/cmd_vel', self.cmd_vel_callback, 10
         )
 
-        # manual PWM
-        self.sub_manual = self.create_subscription(
-            Int32MultiArray, '/manual_pwm', self.manual_pwm_callback, 10
-        )
-
         self.buffer = bytearray()
         self.timer = self.create_timer(0.01, self.read_serial)
 
-        self.get_logger().info("USBNode initialized (sonar + wheel_distance).")
-
-    # ---------------------------------------------------------
-    # PWM manual
-    # ---------------------------------------------------------
-    def manual_pwm_callback(self, msg):
-        if len(msg.data) != 2:
-            return
-        steer_pwm, throttle_pwm = msg.data
-        self.send_frame(self.CMD_STEER, steer_pwm)
-        self.send_frame(self.CMD_THROTTLE, throttle_pwm)
+        self.get_logger().info("USBNode initialized (sonar).")
 
     # ---------------------------------------------------------
     # /cmd_vel → PWM
@@ -136,23 +114,6 @@ class USBNode(Node):
             self.publish_range(channel, value)
 
     # ---------------------------------------------------------
-    # ステップ数 → 距離[m]
-    # ---------------------------------------------------------
-    def handle_steps(self, steps_raw):
-        self.get_logger().info(f"[RAW] steps_raw={steps_raw}")
-        # signed 16bit に変換
-        if steps_raw & 0x8000:
-            steps = steps_raw - 0x10000
-        else:
-            steps = steps_raw
-
-        dist = steps # * self.dist_per_step  # m
-
-        msg = Float32()
-        msg.data = dist
-        self.pub_distance.publish(msg)
-
-    # ---------------------------------------------------------
     # ソナー publish
     # ---------------------------------------------------------
     def publish_range(self, channel, distance_mm):
@@ -169,7 +130,7 @@ class USBNode(Node):
         msg.max_range = 4.0
 
         if distance_mm == 0xFFFF:
-            msg.range = float('inf')
+            msg.range = 4.0
         else:
             msg.range = distance_mm / 1000.0
 
