@@ -19,8 +19,8 @@ class OdometryNode(Node):
         super().__init__('odometry_node')
 
         # パラメータ
-        self.declare_parameter('yaw_filter_alpha', 0.2)      # yaw 角のLPF係数
-        self.declare_parameter('vel_time_constant', 0.15)    # 並進速度の時定数[s]
+        self.declare_parameter('yaw_filter_alpha', 0.2)        # yaw 角のLPF係数
+        self.declare_parameter('vel_time_constant', 0.15)      # 並進速度の時定数[s]
         self.declare_parameter('yaw_rate_time_constant', 0.1)  # 角速度の時定数[s]
 
         self.alpha = self.get_parameter('yaw_filter_alpha').value
@@ -32,22 +32,22 @@ class OdometryNode(Node):
         self.yaw_raw = 0.0
 
         # 距離
-        self.distance = 0.0       # 絶対値の総走行距離
-        self.net_distance = 0.0   # 符号付きの累積距離
+        self.distance = 0.0          # 絶対値の総走行距離（USBノードからの /distance を反映）
+        self.last_distance = 0.0     # 前回の /distance 値
 
         # USBNode からの距離入力（この周期の ds）
         self.ds_from_usb = 0.0
 
         # 速度（推定）
-        self.v = 0.0              # 並進速度 [m/s]
-        self.w = 0.0              # 角速度 [rad/s]
-        self.yaw_rate_raw = 0.0   # IMU からの生の yaw 角速度
+        self.v = 0.0                 # 並進速度 [m/s]
+        self.w = 0.0                 # 角速度 [rad/s]
+        self.yaw_rate_raw = 0.0      # IMU からの生の yaw 角速度
 
         self.last_time = self.get_clock().now()
 
         # 通信設定
-        # USBNode からの距離[m]（周期ごとの ds）
-        self.create_subscription(Float32, '/wheel_distance', self.dist_cb, 10)
+        # USBNode からの距離[m]（累積距離）
+        self.create_subscription(Float32, '/distance', self.dist_cb, 10)
 
         # IMU: 姿勢（yaw 用）
         self.create_subscription(Quaternion, '/imu/orientation', self.imu_orientation_cb, 10)
@@ -60,8 +60,7 @@ class OdometryNode(Node):
 
         # Publishers
         self.pub_odom = self.create_publisher(Odometry, '/odom', 10)
-        self.pub_dist = self.create_publisher(Float64, '/distance', 10)         # 絶対距離
-        self.pub_net_dist = self.create_publisher(Float64, '/net_distance', 10) # 符号付き距離
+        self.pub_dist = self.create_publisher(Float64, '/distance', 10)  # 絶対距離のみ
 
         # TF broadcaster
         self.tf_broadcaster = TransformBroadcaster(self)
@@ -72,11 +71,18 @@ class OdometryNode(Node):
         self.get_logger().info("OdometryNode: distance & IMU-based version started.")
 
     # ---------------------------------------------------------
-    # USBNode からの距離[m]（この周期分の移動量）
+    # USBNode からの距離[m]（累積距離）を受信
+    # → 差分からこの周期の ds を計算
     # ---------------------------------------------------------
     def dist_cb(self, msg: Float32):
-        # 前進:正, 後退:負 の距離[m]
-        self.ds_from_usb = msg.data
+        d = msg.data  # 累積の絶対距離[m]
+
+        # 差分からこの周期の移動量 ds を計算（負にならないようにクリップ）
+        ds = max(d - self.last_distance, 0.0)
+
+        self.ds_from_usb = ds
+        self.distance = d
+        self.last_distance = d
 
     # ---------------------------------------------------------
     # IMU orientation → yaw
@@ -103,8 +109,9 @@ class OdometryNode(Node):
 
         self.x, self.y, self.yaw = -2.5, 2.2, 0.0
         self.yaw_raw = 0.0
+
         self.distance = 0.0
-        self.net_distance = 0.0
+        self.last_distance = 0.0
 
         self.ds_from_usb = 0.0
         self.v = 0.0
@@ -130,13 +137,13 @@ class OdometryNode(Node):
         self.yaw = self.alpha * self.yaw_raw + (1.0 - self.alpha) * self.yaw
 
         # -----------------------------
-        # USBNode からの距離を使用
+        # USBNode からの距離差分 ds を使用
         # -----------------------------
         ds = self.ds_from_usb
         self.ds_from_usb = 0.0  # この周期分を使い切り
 
         # 並進速度の計測値
-        v_meas = ds / dt
+        v_meas = ds / dt if dt > 0.0 else 0.0
 
         # 一次遅れで速度推定 (LPF)
         if self.tau_v > 1e-6:
@@ -150,10 +157,6 @@ class OdometryNode(Node):
             self.w += (w_meas - self.w) * dt / self.tau_w
         else:
             self.w = w_meas
-
-        # 距離の更新
-        self.distance += abs(ds)     # オドメーター的な総走行距離
-        self.net_distance += ds      # 符号付きの累積距離
 
         # 位置更新（2D）
         self.x += ds * math.cos(self.yaw)
@@ -224,15 +227,10 @@ class OdometryNode(Node):
         t_odom_base.transform.rotation.z = q[3]
         self.tf_broadcaster.sendTransform(t_odom_base)
 
-        # 走行距離（絶対値）
+        # 走行距離（絶対値）: USBノードの /distance をそのまま Float64 で再配信
         dmsg = Float64()
         dmsg.data = self.distance
         self.pub_dist.publish(dmsg)
-
-        # 符号付き距離
-        ndmsg = Float64()
-        ndmsg.data = self.net_distance
-        self.pub_net_dist.publish(ndmsg)
 
 
 def main(args=None):
