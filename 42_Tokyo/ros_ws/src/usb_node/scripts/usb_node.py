@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+import math
 import rclpy
 from rclpy.node import Node
 import serial
@@ -14,6 +15,9 @@ class USBNode(Node):
     ETX = 0x03
     CMD_STEER = 0x01
     CMD_THROTTLE = 0x02
+
+    # RPM センサー用コマンドID
+    CMD_RPM = 0x10
 
     def __init__(self):
         super().__init__('usb_node')
@@ -46,6 +50,23 @@ class USBNode(Node):
             for name in self.channel_map.values()
         }
 
+        # 距離（Odometry ノード向け）
+        self.pub_distance = self.create_publisher(Float32, '/distance', 10)
+
+        # --- TT-02 / RPM → 距離計算用パラメータ ---
+        # タイヤ外径 [m]
+        self.tire_diameter_m = 0.057  # 57mm
+        self.tire_circumference_m = math.pi * self.tire_diameter_m
+
+        # ギヤ比（モータ回転 / ホイール回転）
+        self.gear_ratio = 70.0 / 22.0  # TT-02 標準
+
+        # RPM センサーの 1回転あたりパルス数
+        self.pulses_per_motor_rev = 6.0
+
+        # 距離積算 [m]
+        self.total_distance_m = 0.0
+
         # /cmd_vel
         self.sub_cmdvel = self.create_subscription(
             Twist, '/cmd_vel', self.cmd_vel_callback, 10
@@ -54,7 +75,7 @@ class USBNode(Node):
         self.buffer = bytearray()
         self.timer = self.create_timer(0.01, self.read_serial)
 
-        self.get_logger().info("USBNode initialized (sonar).")
+        self.get_logger().info("USBNode initialized (sonar + distance).")
 
     # ---------------------------------------------------------
     # /cmd_vel → PWM
@@ -83,7 +104,7 @@ class USBNode(Node):
         self.ser.write(frame)
 
     # ---------------------------------------------------------
-    # Serial receive (sonar)
+    # Serial receive (sonar + RPM)
     # ---------------------------------------------------------
     def read_serial(self):
         data = self.ser.read(self.ser.in_waiting or 1)
@@ -110,8 +131,12 @@ class USBNode(Node):
 
             value = (high << 8) | low
 
-            # ★ ソナー
-            self.publish_range(channel, value)
+            # ソナー
+            if channel in self.channel_map:
+                self.publish_range(channel, value)
+            # RPM → 距離
+            elif channel == self.CMD_RPM:
+                self.process_rpm(value)
 
     # ---------------------------------------------------------
     # ソナー publish
@@ -135,6 +160,29 @@ class USBNode(Node):
             msg.range = distance_mm / 1000.0
 
         self.pub_map[name].publish(msg)
+
+    # ---------------------------------------------------------
+    # RPM パルス → 距離計算 & /distance publish
+    # ---------------------------------------------------------
+    def process_rpm(self, pulse_count):
+        # 50ms 区間のパルス数がそのまま送られてくる想定
+        p = float(pulse_count)
+
+        # モータ回転数 [rev]
+        motor_rev = p / self.pulses_per_motor_rev
+
+        # ホイール回転数 [rev]
+        wheel_rev = motor_rev / self.gear_ratio
+
+        # 区間距離 [m]
+        delta_d = wheel_rev * self.tire_circumference_m
+
+        # 積算距離 [m]
+        self.total_distance_m += delta_d
+
+        msg = Float32()
+        msg.data = float(self.total_distance_m)
+        self.pub_distance.publish(msg)
 
 
 def main(args=None):
