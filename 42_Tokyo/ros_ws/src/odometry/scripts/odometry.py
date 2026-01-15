@@ -2,7 +2,6 @@
 # -*- coding: utf-8 -*-
 
 import math
-
 import rclpy
 from rclpy.node import Node
 from rclpy.duration import Duration
@@ -19,73 +18,54 @@ class OdometryNode(Node):
         super().__init__('odometry_node')
 
         # パラメータ
-        self.declare_parameter('yaw_filter_alpha', 0.2)        # yaw 角のLPF係数
-        self.declare_parameter('vel_time_constant', 0.15)      # 並進速度の時定数[s]
-        self.declare_parameter('yaw_rate_time_constant', 0.1)  # 角速度の時定数[s]
+        self.declare_parameter('yaw_filter_alpha', 0.2)
+        self.declare_parameter('vel_time_constant', 0.15)
+        self.declare_parameter('yaw_rate_time_constant', 0.1)
 
         self.alpha = self.get_parameter('yaw_filter_alpha').value
         self.tau_v = self.get_parameter('vel_time_constant').value
         self.tau_w = self.get_parameter('yaw_rate_time_constant').value
 
-        # 状態変数
+        # 状態
         self.x, self.y, self.yaw = -2.5, 2.2, 0.0
         self.yaw_raw = 0.0
 
         # 距離
-        self.distance = 0.0          # 絶対値の総走行距離（USBノードからの /distance を反映）
-        self.last_distance = 0.0     # 前回の /distance 値
-
-        # USBNode からの距離入力（この周期の ds）
+        self.distance = 0.0
         self.ds_from_usb = 0.0
 
-        # 速度（推定）
-        self.v = 0.0                 # 並進速度 [m/s]
-        self.w = 0.0                 # 角速度 [rad/s]
-        self.yaw_rate_raw = 0.0      # IMU からの生の yaw 角速度
+        # 速度
+        self.v = 0.0
+        self.w = 0.0
+        self.yaw_rate_raw = 0.0
 
         self.last_time = self.get_clock().now()
 
-        # 通信設定
-        # USBNode からの距離[m]（累積距離）
-        self.create_subscription(Float32, '/distance', self.dist_cb, 10)
-
-        # IMU: 姿勢（yaw 用）
+        # 購読
+        self.create_subscription(Float32, '/wheel_distance', self.dist_cb, 10)
         self.create_subscription(Quaternion, '/imu/orientation', self.imu_orientation_cb, 10)
-
-        # IMU: yaw 角速度 [rad/s]
         self.create_subscription(Float32, '/imu/yaw_rate', self.imu_yaw_rate_cb, 10)
-
-        # リセット
         self.create_subscription(Bool, '/reset', self.reset_cb, 10)
 
-        # Publishers
+        # Publish
         self.pub_odom = self.create_publisher(Odometry, '/odom', 10)
-        self.pub_dist = self.create_publisher(Float64, '/distance', 10)  # 絶対距離のみ
+        self.pub_dist = self.create_publisher(Float64, '/distance', 10)
 
-        # TF broadcaster
         self.tf_broadcaster = TransformBroadcaster(self)
 
-        # 50Hz 更新
         self.timer = self.create_timer(0.02, self.update)
 
-        self.get_logger().info("OdometryNode: distance & IMU-based version started.")
+        self.get_logger().info("OdometryNode started.")
 
     # ---------------------------------------------------------
-    # USBNode からの距離[m]（累積距離）を受信
-    # → 差分からこの周期の ds を計算
+    # USBNode → 区間距離 ds
     # ---------------------------------------------------------
     def dist_cb(self, msg: Float32):
-        d = msg.data  # 累積の絶対距離[m]
-
-        # 差分からこの周期の移動量 ds を計算（負にならないようにクリップ）
-        ds = max(d - self.last_distance, 0.0)
-
-        self.ds_from_usb = ds
-        self.distance = d
-        self.last_distance = d
+        self.ds_from_usb = msg.data
+        self.distance += abs(msg.data)
 
     # ---------------------------------------------------------
-    # IMU orientation → yaw
+    # IMU orientation
     # ---------------------------------------------------------
     def imu_orientation_cb(self, msg: Quaternion):
         quat = [msg.w, msg.x, msg.y, msg.z]
@@ -93,7 +73,7 @@ class OdometryNode(Node):
         self.yaw_raw = yaw
 
     # ---------------------------------------------------------
-    # IMU yaw rate [rad/s]
+    # IMU yaw rate
     # ---------------------------------------------------------
     def imu_yaw_rate_cb(self, msg: Float32):
         self.yaw_rate_raw = msg.data
@@ -105,23 +85,18 @@ class OdometryNode(Node):
         if not msg.data:
             return
 
-        self.get_logger().info("OdometryNode: Reset received.")
+        self.get_logger().info("Odometry reset.")
 
         self.x, self.y, self.yaw = -2.5, 2.2, 0.0
-        self.yaw_raw = 0.0
-
         self.distance = 0.0
-        self.last_distance = 0.0
-
         self.ds_from_usb = 0.0
         self.v = 0.0
         self.w = 0.0
-        self.yaw_rate_raw = 0.0
-
+        self.yaw_raw = 0.0
         self.last_time = self.get_clock().now()
 
     # ---------------------------------------------------------
-    # メイン更新ループ
+    # メイン更新
     # ---------------------------------------------------------
     def update(self):
         current_time = self.get_clock().now()
@@ -131,48 +106,31 @@ class OdometryNode(Node):
         if dt <= 0.0:
             return
 
-        # -----------------------------
-        # yaw 角のフィルタ
-        # -----------------------------
+        # yaw LPF
         self.yaw = self.alpha * self.yaw_raw + (1.0 - self.alpha) * self.yaw
 
-        # -----------------------------
-        # USBNode からの距離差分 ds を使用
-        # -----------------------------
+        # ds
         ds = self.ds_from_usb
-        self.ds_from_usb = 0.0  # この周期分を使い切り
+        self.ds_from_usb = 0.0
 
-        # 並進速度の計測値
-        v_meas = ds / dt if dt > 0.0 else 0.0
+        # 速度推定
+        v_meas = ds / dt if dt > 0 else 0.0
+        self.v += (v_meas - self.v) * dt / self.tau_v
 
-        # 一次遅れで速度推定 (LPF)
-        if self.tau_v > 1e-6:
-            self.v += (v_meas - self.v) * dt / self.tau_v
-        else:
-            self.v = v_meas
-
-        # 角速度（yaw rate）の一次遅れフィルタ
         w_meas = self.yaw_rate_raw
-        if self.tau_w > 1e-6:
-            self.w += (w_meas - self.w) * dt / self.tau_w
-        else:
-            self.w = w_meas
+        self.w += (w_meas - self.w) * dt / self.tau_w
 
-        # 位置更新（2D）
+        # 位置更新
         self.x += ds * math.cos(self.yaw)
         self.y += ds * math.sin(self.yaw)
 
-        # 時刻（TF は future-dated）
+        # TF 時刻
         stamp = current_time.to_msg()
-        future_time = current_time + Duration(seconds=0.1)
-        future_stamp = future_time.to_msg()
+        future_stamp = (current_time + Duration(seconds=0.1)).to_msg()
 
-        # 姿勢
         q = transforms3d.euler.euler2quat(0, 0, self.yaw)
 
-        # ---------------------------------------------------------
-        # Odometry メッセージ
-        # ---------------------------------------------------------
+        # Odometry
         odom = Odometry()
         odom.header.stamp = stamp
         odom.header.frame_id = 'odom'
@@ -180,54 +138,38 @@ class OdometryNode(Node):
 
         odom.pose.pose.position.x = self.x
         odom.pose.pose.position.y = self.y
-        odom.pose.pose.position.z = 0.0
         odom.pose.pose.orientation.w = q[0]
         odom.pose.pose.orientation.x = q[1]
         odom.pose.pose.orientation.y = q[2]
         odom.pose.pose.orientation.z = q[3]
 
         odom.twist.twist.linear.x = self.v
-        odom.twist.twist.linear.y = 0.0
-        odom.twist.twist.linear.z = 0.0
-        odom.twist.twist.angular.x = 0.0
-        odom.twist.twist.angular.y = 0.0
         odom.twist.twist.angular.z = self.w
 
         self.pub_odom.publish(odom)
 
-        # ---------------------------------------------------------
-        # TF: map -> odom  （ここでは恒等変換）
-        # ---------------------------------------------------------
+        # TF map→odom
         t_map_odom = TransformStamped()
         t_map_odom.header.stamp = future_stamp
         t_map_odom.header.frame_id = "map"
         t_map_odom.child_frame_id = "odom"
-        t_map_odom.transform.translation.x = 0.0
-        t_map_odom.transform.translation.y = 0.0
-        t_map_odom.transform.translation.z = 0.0
         t_map_odom.transform.rotation.w = 1.0
-        t_map_odom.transform.rotation.x = 0.0
-        t_map_odom.transform.rotation.y = 0.0
-        t_map_odom.transform.rotation.z = 0.0
         self.tf_broadcaster.sendTransform(t_map_odom)
 
-        # ---------------------------------------------------------
-        # TF: odom -> base_link
-        # ---------------------------------------------------------
+        # TF odom→base_link
         t_odom_base = TransformStamped()
         t_odom_base.header.stamp = future_stamp
         t_odom_base.header.frame_id = "odom"
         t_odom_base.child_frame_id = "base_link"
         t_odom_base.transform.translation.x = self.x
         t_odom_base.transform.translation.y = self.y
-        t_odom_base.transform.translation.z = 0.0
         t_odom_base.transform.rotation.w = q[0]
         t_odom_base.transform.rotation.x = q[1]
         t_odom_base.transform.rotation.y = q[2]
         t_odom_base.transform.rotation.z = q[3]
         self.tf_broadcaster.sendTransform(t_odom_base)
 
-        # 走行距離（絶対値）: USBノードの /distance をそのまま Float64 で再配信
+        # 累積距離
         dmsg = Float64()
         dmsg.data = self.distance
         self.pub_dist.publish(dmsg)
