@@ -121,6 +121,22 @@ void applyCommand(uint8_t cmd, uint16_t pwm) {
 }
 
 // =========================
+// ==== RPM SENSOR PART ====
+// =========================
+
+// D11 = PB3 = PCINT3
+volatile unsigned long rpm_pulse_count = 0;
+unsigned long lastRPMTime = 0;
+const unsigned long rpmInterval = 50;  // 50ms
+
+ISR(PCINT0_vect) {
+  // 立ち上がり検出
+  if (PINB & (1 << PB3)) {
+    rpm_pulse_count++;
+  }
+}
+
+// =========================
 // ========= SETUP =========
 // =========================
 void setup() {
@@ -132,6 +148,11 @@ void setup() {
   esc.writeMicroseconds(THROTTLE_NEUTRAL_US);
 
   initToFSensors();
+
+  // ==== RPM SENSOR INIT ====
+  pinMode(11, INPUT_PULLUP);  // Hobbywing RPMはオープンドレイン
+  PCICR |= (1 << PCIE0);      // PCINT0 グループを有効化
+  PCMSK0 |= (1 << PCINT3);    // D11 (PB3) の割り込みを有効化
 }
 
 // =========================
@@ -201,7 +222,7 @@ void loop() {
 
     sendBinaryFrame(currentSensor + 1, (unsigned int)dist_mm);
 
-#if DEBUG // デバッグ用テキスト出力
+#if DEBUG
     Serial.print("ToF[");
     Serial.print(currentSensor);
     Serial.print("] = ");
@@ -213,4 +234,24 @@ void loop() {
     if (currentSensor >= 5) currentSensor = 0;
   }
 
+  // ============================
+  // ==== RPM SENDING (0x10) ====
+  // ============================
+  if (now - lastRPMTime >= rpmInterval) {
+    lastRPMTime = now;
+
+    noInterrupts();
+    unsigned long count = rpm_pulse_count;
+    rpm_pulse_count = 0;
+    interrupts();
+
+    unsigned int value = (unsigned int)(count & 0xFFFF);
+
+    sendBinaryFrame(0x10, value);
+
+#if DEBUG
+    Serial.print("RPM pulses = ");
+    Serial.println(value);
+#endif
+  }
 }
