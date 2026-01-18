@@ -54,7 +54,7 @@ class USBNode(Node):
         self.tire_diameter_m = 0.057
         self.tire_circumference_m = math.pi * self.tire_diameter_m
         self.gear_ratio = 70.0 / 22.0
-        self.pulses_per_motor_rev = 6.0
+        self.pulses_per_motor_rev = 2.0
 
         # /cmd_vel
         self.sub_cmdvel = self.create_subscription(
