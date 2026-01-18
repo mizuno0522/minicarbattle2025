@@ -135,7 +135,7 @@ class MPU9250Node(Node):
         low = self.bus.read_byte_data(addr, reg + 1)
         val = (high << 8) | low
         return val - 65536 if val >= 0x8000 else val
-
+            
     def publish_data(self):
         now = self.get_clock().now().to_msg()
 
@@ -145,26 +145,30 @@ class MPU9250Node(Node):
         imu_msg.header.frame_id = "imu_link"
 
         accel_scale = 16384.0
-        imu_msg.linear_acceleration.x = self.read_word(self.addr_mpu, 0x3B) / accel_scale * 9.80665
-        imu_msg.linear_acceleration.y = self.read_word(self.addr_mpu, 0x3D) / accel_scale * 9.80665
-        imu_msg.linear_acceleration.z = self.read_word(self.addr_mpu, 0x3F) / accel_scale * 9.80665
+        try:
+            imu_msg.linear_acceleration.x = self.read_word(self.addr_mpu, 0x3B) / accel_scale * 9.80665
+            imu_msg.linear_acceleration.y = self.read_word(self.addr_mpu, 0x3D) / accel_scale * 9.80665
+            imu_msg.linear_acceleration.z = self.read_word(self.addr_mpu, 0x3F) / accel_scale * 9.80665
 
-        gyro_scale = 131.0
-        deg2rad = math.pi / 180.0
-        imu_msg.angular_velocity.x = self.read_word(self.addr_mpu, 0x43) / gyro_scale * deg2rad
-        imu_msg.angular_velocity.y = self.read_word(self.addr_mpu, 0x45) / gyro_scale * deg2rad
-        imu_msg.angular_velocity.z = self.read_word(self.addr_mpu, 0x47) / gyro_scale * deg2rad
+            gyro_scale = 131.0
+            deg2rad = math.pi / 180.0
+            imu_msg.angular_velocity.x = self.read_word(self.addr_mpu, 0x43) / gyro_scale * deg2rad
+            imu_msg.angular_velocity.y = self.read_word(self.addr_mpu, 0x45) / gyro_scale * deg2rad
+            imu_msg.angular_velocity.z = self.read_word(self.addr_mpu, 0x47) / gyro_scale * deg2rad
 
-        self.pub_imu.publish(imu_msg)
+            self.pub_imu.publish(imu_msg)
 
-        # --- Temperature ---
-        temp_raw = self.read_word(self.addr_mpu, 0x41)
-        temp_c = (temp_raw / 333.87) + 21.0
-        temp_msg = Temperature()
-        temp_msg.header.stamp = now
-        temp_msg.header.frame_id = "imu_link"
-        temp_msg.temperature = temp_c
-        self.pub_temp.publish(temp_msg)
+            # --- Temperature ---
+            temp_raw = self.read_word(self.addr_mpu, 0x41)
+            temp_c = (temp_raw / 333.87) + 21.0
+            temp_msg = Temperature()
+            temp_msg.header.stamp = now
+            temp_msg.header.frame_id = "imu_link"
+            temp_msg.temperature = temp_c
+            self.pub_temp.publish(temp_msg)
+        except Exception as e:
+            self.get_logger().warn(f"I2C read error: {e}")
+            return None
 
         # --- Magnetometer ---
         mag = self.read_mag()
