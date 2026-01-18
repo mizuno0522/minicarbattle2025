@@ -25,8 +25,8 @@ def generate_launch_description():
             name='usb_node',
             output='screen',
             parameters=[
-                {'steer_min_us': 1200},
-                {'steer_max_us': 1800},
+                {'steer_min_us': 1080},
+                {'steer_max_us': 1880},
                 {'throttle_min_us': 1100},
                 {'throttle_max_us': 1900},
             ],
@@ -37,8 +37,8 @@ def generate_launch_description():
         # -------------------------
         Node(
             package='imu_node',
-            executable='mpu6050.py',
-            name='mpu6050',
+            executable='mpu9250.py',
+            name='mpu9250',
             output='screen'
         ),
         Node(
@@ -53,7 +53,7 @@ def generate_launch_description():
         # -------------------------
         Node(
             package='odometry',
-            executable='odom_sim.py',
+            executable='odometry.py',
             name='odometry',
             output='screen',
             parameters=[
