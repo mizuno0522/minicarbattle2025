@@ -61,7 +61,7 @@ class OdometryNode(Node):
     # USBNode → 区間距離 ds
     # ---------------------------------------------------------
     def dist_cb(self, msg: Float32):
-        self.ds_from_usb = msg.data
+        self.ds_from_usb += msg.data
         self.distance += abs(msg.data)
 
     # ---------------------------------------------------------
