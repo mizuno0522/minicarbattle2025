@@ -1,32 +1,46 @@
 ekf_filter_node:
   ros__parameters:
-    frequency: 30.0
-    publish_tf: true
-    use_control: false
+    frequency: 50.0  # Pythonノード(50Hz)に合わせる
+    sensor_timeout: 0.1
     two_d_mode: true
+    transform_time_offset: 0.0
+    transform_timeout: 0.0
+    publish_tf: true
+    print_diagnostics: true
 
-    imu0: imu/data_raw
+    # [odom0] 車輪オドメトリ (Pythonノード: /wheel_odometry)
+    # 内容: 線形速度(X)を入力として使う
+    odom0: /wheel_odometry
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  false,  false,
+                   false, false, false,
+                   false, false, false]
+    # [X, Y, Z]
+    # [Roll, Pitch, Yaw]
+    # [X_v, Y_v, Z_v]     <- X_v(true) : 進行方向の速度を信頼
+    # [Roll_v, Pitch_v, Yaw_v]
+    # [X_a, Y_a, Z_a]
+
+    # [imu0] IMU (MPU-9250: /imu/data_raw)
+    # 内容: ジャイロの角速度のみを使う
+    imu0: /imu/data_raw
     imu0_config: [false, false, false,
                   false, false, false,
-                  true,  true,  true,
-                  true,  true,  true,
-                  false, false]
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    # [X, Y, Z]
+    # [Roll, Pitch, Yaw]
+    # [X_v, Y_v, Z_v]
+    # [Roll_v, Pitch_v, Yaw_v] <- Yaw_v(true) : ジャイロの回転速度を信頼
+    # [X_a, Y_a, Z_a]
 
-    odom0: odom_raw
-    odom0_config: [false, false, false,
-                   true,  true,  false,
-                   false, false, false,
-                   false, false, true,
-                   false, false]
+    # pose0は削除しました（標準的な構成ではSLAM poseをEKFに戻しません）
+    # SLAMが map -> odom のTFを発行します
 
-    pose0: slam_toolbox/pose
-    pose0_config: [true,  true,  false,
-                   false, false, false,
-                   false, false, false,
-                   false, false, false,
-                   false, false]
-
-    world_frame: map
-    base_link_frame: base_link
+    # 座標系の設定
+    # world_frame を 'odom' にすることで、このEKFはローカルな位置推定器となります
+    world_frame: odom
     odom_frame: odom
-    output_frame: fuse_odom
+    base_link_frame: base_link
