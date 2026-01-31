@@ -1,268 +1,160 @@
-#include <Servo.h>
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 
-// =========================
-// ==== PWM CONTROL PART ===
-// =========================
+import math
+import rclpy
+from rclpy.node import Node
+from rclpy.duration import Duration
 
-Servo esc;
-Servo steering;
+from nav_msgs.msg import Odometry
+from std_msgs.msg import Float32, Float64, Bool
+from sensor_msgs.msg import Imu  # IMU生データ用
 
-const uint8_t STX = 0x02;
-const uint8_t ETX = 0x03;
 
-enum State {
-  WAIT_STX,
-  READ_CMD,
-  READ_HIGH,
-  READ_LOW,
-  READ_CHECKSUM,
-  WAIT_ETX
-};
+class OdometryNode(Node):
+    def __init__(self):
+        super().__init__('wheel_odometry_node')
 
-State state = WAIT_STX;
+        # パラメータ
+        self.declare_parameter('vel_time_constant', 0.15)
+        self.declare_parameter('yaw_rate_time_constant', 0.1)
 
-uint8_t cmd;
-uint8_t checksum_recv;
+        self.tau_v = self.get_parameter('vel_time_constant').value
+        self.tau_w = self.get_parameter('yaw_rate_time_constant').value
 
-// ---- PWM LIMITS ----
-const int STEER_LEFT_US   = 1100;
-const int STEER_CENTER_US = 1500;
-const int STEER_RIGHT_US  = 1900;
-const int THROTTLE_REV_US     = 1100;
-const int THROTTLE_NEUTRAL_US = 1500;
-const int THROTTLE_FWD_US     = 1900;
+        # 状態 (速度のみ保持)
+        self.v = 0.0          # 並進速度
+        self.w = 0.0          # 角速度
 
-// ---- Error counters ----
-unsigned long frame_error_count = 0;
-unsigned long checksum_error_count = 0;
-unsigned long invalid_cmd_count = 0;
+        # 距離 (積算用バッファ)
+        self.distance_accumulator = 0.0
+        self.total_distance = 0.0
 
-// ================================
-// ==== ULTRASONIC SENSOR PART ====
-// ================================
-const int trigPins[5] = {3, 5, 7, 9, 11};
-const int echoPins[5] = {2, 4, 6, 8, 10};
-unsigned long lastUltrasonicTime = 0;
-const unsigned long ultrasonicInterval = 30;
-int currentSensor = 0;
+        # IMUからの生データ
+        self.yaw_rate_raw = 0.0
 
-// ================================
-// ==== HALL SENSOR (A0,A1,A2) ====
-// ================================
-const int hallPins[3] = {A0, A1, A2};
+        self.last_time = self.get_clock().now()
 
-// ROS と同じ CW シーケンス
-const uint8_t CW_SEQUENCE[6][3] = {
-  {1,1,0},
-  {1,0,0},
-  {1,0,1},
-  {0,0,1},
-  {0,1,1},
-  {0,1,0}
-};
+        # 購読
+        # Arduino等から送られてくる区間距離
+        self.create_subscription(Float32, '/wheel_distance', self.dist_cb, 10)
+        
+        # 修正: /imu/data_raw (sensor_msgs/Imu) から角速度を取得
+        self.create_subscription(Imu, '/imu/data_raw', self.imu_data_cb, 10)
+        
+        # リセット用
+        self.create_subscription(Bool, '/reset', self.reset_cb, 10)
 
-volatile uint8_t last_state[3];
-volatile int step_delta = 0;
+        # Publish
+        self.pub_odom = self.create_publisher(Odometry, '/wheel_odometry', 10)
+        self.pub_dist = self.create_publisher(Float64, '/distance', 10)
 
-// ================================
-// ==== PCINT 割り込み設定 ========
-// ================================
-void setupHallInterrupt() {
-  // A0〜A5 は PCINT8〜PCINT13 → PCIE1 グループ
-  PCICR |= (1 << PCIE1);  // PCINT1 グループを有効化
-  PCMSK1 |= (1 << PCINT8) | (1 << PCINT9) | (1 << PCINT10); // A0,A1,A2
-}
+        # 50Hzで計算・publish
+        self.timer = self.create_timer(0.02, self.update)
 
-// 現在のホール状態を読み取る
-inline void readHallState(uint8_t *buf) {
-  buf[0] = digitalRead(hallPins[0]);
-  buf[1] = digitalRead(hallPins[1]);
-  buf[2] = digitalRead(hallPins[2]);
-}
+        # 共分散行列の設定
+        # Pose: 信頼しない (値を大きく)
+        # Twist: 信頼する (値を小さく)
+        
+        self.pose_covariance = [0.0] * 36
+        for i in [0, 7, 14, 21, 28, 35]:
+            self.pose_covariance[i] = 99999.0
 
-// シーケンス index を探す
-int findSequenceIndex(const uint8_t *state) {
-  for (int i = 0; i < 6; i++) {
-    if (CW_SEQUENCE[i][0] == state[0] &&
-        CW_SEQUENCE[i][1] == state[1] &&
-        CW_SEQUENCE[i][2] == state[2]) {
-      return i;
-    }
-  }
-  return -1;
-}
+        self.twist_covariance = [0.0] * 36
+        self.twist_covariance[0] = 0.01   # 線形速度X
+        self.twist_covariance[35] = 0.01  # 角速度Z
 
-// ================================
-// ==== PCINT1 割り込みハンドラ ===
-// ================================
-ISR(PCINT1_vect) {
-  uint8_t current_state[3];
-  readHallState(current_state);
+        self.get_logger().info("WheelOdometryNode started. Subscribing /imu/data_raw")
 
-  int last_idx = findSequenceIndex(last_state);
-  int curr_idx = findSequenceIndex(current_state);
+    # ---------------------------------------------------------
+    # 距離コールバック
+    # ---------------------------------------------------------
+    def dist_cb(self, msg: Float32):
+        self.distance_accumulator += msg.data
+        self.total_distance += abs(msg.data)
 
-  if (last_idx >= 0 && curr_idx >= 0) {
-    int diff = (curr_idx - last_idx + 6) % 6;
-    if (diff == 1) step_delta++;     // CW
-    else if (diff == 5) step_delta--; // CCW
-  }
+    # ---------------------------------------------------------
+    # IMU データコールバック (修正)
+    # ---------------------------------------------------------
+    def imu_data_cb(self, msg: Imu):
+        # sensor_msgs/Imuの angular_velocity.z を取得
+        # ROS標準では Z軸回りがヨーレート (Yaw Rate) です
+        self.yaw_rate_raw = msg.angular_velocity.z
 
-  last_state[0] = current_state[0];
-  last_state[1] = current_state[1];
-  last_state[2] = current_state[2];
-}
+    # ---------------------------------------------------------
+    # リセットコールバック
+    # ---------------------------------------------------------
+    def reset_cb(self, msg: Bool):
+        if not msg.data:
+            return
 
-// ================================
-// ==== 距離測定（mm単位） ====
-// ================================
-long measureDistance(int trigPin, int echoPin) {
-  digitalWrite(trigPin, LOW);
-  delayMicroseconds(2);
-  digitalWrite(trigPin, HIGH);
-  delayMicroseconds(10);
-  digitalWrite(trigPin, LOW);
-  long duration = pulseIn(echoPin, HIGH, 30000);
-  long distance_mm = duration * 1715L / 10000L;
-  return distance_mm;
-}
+        self.get_logger().info("Odometry reset.")
+        self.v = 0.0
+        self.w = 0.0
+        self.distance_accumulator = 0.0
+        self.total_distance = 0.0
+        self.yaw_rate_raw = 0.0
+        self.last_time = self.get_clock().now()
 
-// ================================
-// ==== ソナー送信（XOR方式） ====
-// ================================
-void sendBinaryFrame(byte channel, unsigned int value) {
-  byte highByte = (value >> 8) & 0xFF;
-  byte lowByte  = value & 0xFF;
-  byte checksum = STX ^ channel ^ highByte ^ lowByte;
+    # ---------------------------------------------------------
+    # メイン更新
+    # ---------------------------------------------------------
+    def update(self):
+        current_time = self.get_clock().now()
+        dt = (current_time - self.last_time).nanoseconds * 1e-9
+        self.last_time = current_time
 
-  Serial.write(STX);
-  Serial.write(channel);
-  Serial.write(highByte);
-  Serial.write(lowByte);
-  Serial.write(checksum);
-  Serial.write(ETX);
-}
+        if dt <= 0.0:
+            return
 
-// =========================
-// ===== APPLY COMMAND =====
-// =========================
-void applyCommand(uint8_t cmd, uint16_t pwm) {
-  pwm = constrain(pwm, 1000, 2000);
-  if (cmd == 0x01) steering.writeMicroseconds(pwm);
-  else if (cmd == 0x02) esc.writeMicroseconds(pwm);
-}
+        # 速度の計算
+        ds = self.distance_accumulator
+        self.distance_accumulator = 0.0
 
-// =========================
-// ========= SETUP =========
-// =========================
-void setup() {
-  Serial.begin(115200);
+        v_meas = ds / dt if dt > 0 else 0.0
+        self.v += (v_meas - self.v) * dt / self.tau_v
 
-  steering.attach(12);
-  esc.attach(13);
-  steering.writeMicroseconds(STEER_CENTER_US);
-  esc.writeMicroseconds(THROTTLE_NEUTRAL_US);
+        # 角速度のフィルタリング
+        w_meas = self.yaw_rate_raw
+        self.w += (w_meas - self.w) * dt / self.tau_w
 
-  for (int i = 0; i < 5; i++) {
-    pinMode(trigPins[i], OUTPUT);
-    pinMode(echoPins[i], INPUT);
-    digitalWrite(trigPins[i], LOW);
-  }
+        # Odometryメッセージ作成
+        odom = Odometry()
+        odom.header.stamp = current_time.to_msg()
+        odom.header.frame_id = 'odom'
+        odom.child_frame_id = 'base_link'
 
-  // Hall sensor pins
-  for (int i = 0; i < 3; i++) pinMode(hallPins[i], INPUT);
+        # Pose (位置はEKFに任せるため0とし、共分散で無視を指示)
+        odom.pose.pose.position.x = 0.0
+        odom.pose.pose.position.y = 0.0
+        odom.pose.pose.position.z = 0.0
+        odom.pose.pose.orientation.w = 1.0 
+        odom.pose.covariance = self.pose_covariance
 
-  // 初期状態
-  readHallState((uint8_t*)last_state);
+        # Twist (速度情報をセット)
+        odom.twist.twist.linear.x = self.v
+        odom.twist.twist.angular.z = self.w
+        odom.twist.covariance = self.twist_covariance
 
-  // PCINT 割り込み設定
-  setupHallInterrupt();
-}
+        self.pub_odom.publish(odom)
 
-// =========================
-// ========= LOOP ==========
-// =========================
-void loop() {
+        # 累積距離
+        dmsg = Float64()
+        dmsg.data = self.total_distance
+        self.pub_dist.publish(dmsg)
 
-  // ============================
-  // === PWM CONTROL RECEIVE ====
-  // ============================
-  while (Serial.available()) {
-    uint8_t b = Serial.read();
-    static uint8_t highByte, lowByte;
 
-    switch (state) {
-      case WAIT_STX:
-        if (b == STX) state = READ_CMD;
-        else frame_error_count++;
-        break;
+def main(args=None):
+    rclpy.init(args=args)
+    node = OdometryNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
 
-      case READ_CMD:
-        cmd = b;
-        state = READ_HIGH;
-        break;
 
-      case READ_HIGH:
-        highByte = b;
-        state = READ_LOW;
-        break;
-
-      case READ_LOW:
-        lowByte = b;
-        state = READ_CHECKSUM;
-        break;
-
-      case READ_CHECKSUM:
-        checksum_recv = b;
-        state = WAIT_ETX;
-        break;
-
-      case WAIT_ETX:
-        if (b == ETX) {
-          uint16_t pwm = ((uint16_t)highByte << 8) | lowByte;
-          uint8_t checksum_calc = STX ^ cmd ^ highByte ^ lowByte;
-
-          if (checksum_calc == checksum_recv) {
-            if (cmd == 0x01 || cmd == 0x02) applyCommand(cmd, pwm);
-            else invalid_cmd_count++;
-          } else checksum_error_count++;
-        } else frame_error_count++;
-
-        state = WAIT_STX;
-        break;
-    }
-  }
-
-  // ==================================
-  // === ULTRASONIC SENSOR SENDING ====
-  // ==================================
-  unsigned long now = millis();
-  if (now - lastUltrasonicTime >= ultrasonicInterval) {
-    lastUltrasonicTime = now;
-    long dist_mm = measureDistance(trigPins[currentSensor], echoPins[currentSensor]);
-    if (dist_mm == 0) dist_mm = 0xFFFF;
-    sendBinaryFrame(currentSensor + 1, (unsigned int)dist_mm);
-
-    currentSensor++;
-    if (currentSensor >= 5) currentSensor = 0;
-  }
-
-  // ============================
-  // === SEND STEP EVERY 50ms ===
-  // ============================
-  static unsigned long lastStepSendTime = 0;
-  if (now - lastStepSendTime >= 50) {
-    lastStepSendTime = now;
-
-    int steps;
-    noInterrupts();
-    steps = step_delta;
-    step_delta = 0;
-    interrupts();
-
-    if (steps != 0) {
-      uint16_t s = (uint16_t)(steps & 0xFFFF);
-      sendBinaryFrame(0x10, s);
-    }
-  }
-}
+if __name__ == '__main__':
+    main()
