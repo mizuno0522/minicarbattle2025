@@ -4,11 +4,38 @@ slam_toolbox:
     slam_mode: true
     map_file_name: ""
     resolution: 0.05
+    
+    # パブリッシュ設定
     publish_map: true
     publish_pose: true
     publish_tf: true
+    
+    # 座標系設定（ekf.yamlやstatic_tfと一致させる）
     map_start_pose: [0.0, 0.0, 0.0]
     odom_frame: odom
     base_frame: base_link
     map_frame: map
     scan_topic: /scan
+
+    # --- 追記推奨: 安定性とパフォーマンス向上のため ---
+
+    # オドメトリを使うか (必須: true)
+    use_odometry: true
+
+    # LiDARの有効距離 [m] (RPLiDAR A1は12m程度が目安)
+    max_laser_range: 12.0
+
+    # マッチングを行う最小移動量/回転量 (これ以下は処理をスキップして負荷を下げる)
+    minimum_travel_distance: 0.05
+    minimum_travel_heading: 0.05
+
+    # スキャンバッファのサイズ（メモリ節約と処理高速化）
+    scan_buffer_size: 10
+    
+    # スキャンマッチングの設定
+    use_scan_matching: true
+    use_scan_barycenter: true
+    
+    # ループクローズ（過去の位置修正）の探索範囲
+    # 狭い範囲だけ探すようにして誤マッチングを減らす
+    loop_search_maximum_distance: 3.0
